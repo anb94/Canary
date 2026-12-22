@@ -17,7 +17,7 @@ pd.set_option('display.max_columns', 120)
 # Load in the necessary files which will be used for building the phenotype dataset #
 
 
-# We will load in the files which contain the phenotype data we want to inlcude in the analysis.
+# We will load in the files which contain the phenotype data we want to include in the analysis.
 
 # First, we will define the directories which contain the phenotype files as c1_pheno_data_dir and c2_pheno_data_dir, where the 'c' in c1 and c2 represents consent group.
 # Therefore, you can add additional lines if there is more than 2 consent groups (or delete the second consent group) depending on your study.
@@ -81,7 +81,7 @@ WHI_Subject = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht0009
 # Loading the phenotype file for genotype data #
 
 # The next set of files we will use contain information about the biological sample that was taken for conducting the genotyping and are stored within the phenotype subdirectory of the genotype directory.
-# We will use this files to extract the biological samples which are from the study we are interested in (i.e. SHARE or WHIMS)
+# We will use these files to extract the biological samples which are from the study we are interested in (i.e. SHARE or WHIMS)
 
 c1_genopheno_data_dir = "/usr/path/to/files/WHI/746/c1/PhenotypeFiles"
 c2_genopheno_data_dir = "/usr/path/to/files/WHI/746/c2/PhenotypeFiles"
@@ -257,7 +257,8 @@ WHIMS_dataset_temp2 = pd.merge(left=WHIMS_dataset_temp1, right=my_pheno_file, ho
 
 
 # A subject with no pancreatic-cancer record is a control (1).
-# A genotype sample that did not match a subject stays missing (-9), rather than becoming a control.
+# A genotype sample that did not match a subject stays missing (case = -9, sex = 0)
+# and both columns are cast to int so PLINK 2 parses .pfam without floats or empty fields.
 def controls_for_matched_subjects(dataset):
     phenotype = dataset[['FID', 'IID', 'In-Fam-ID-Dad', 'In-Fam-ID-Mum', 'sex', 'case']].copy()
     matched = dataset['dbGaP_Subject_ID'].notna()
@@ -285,7 +286,7 @@ WHIMS_dataset_pheno=WHIMS_dataset_pfam[['FID', 'IID', 'case']].copy()
 GARNET_dataset_covar_temp1 = GARNET_dataset_temp2[['FID', 'IID', 'AGE', 'race', 'HISTORY_DIABETES', 'MEAN_BMI', 'MEAN_WHR', 'PANCREATITIS', 'PAN_CAN_MONTHS_SURVIVED', 'DECEASED']].copy()
 WHIMS_dataset_covar_temp1 = WHIMS_dataset_temp2[['FID', 'IID','AGE', 'race', 'HISTORY_DIABETES', 'MEAN_BMI', 'MEAN_WHR', 'PANCREATITIS', 'PAN_CAN_MONTHS_SURVIVED', 'DECEASED']].copy()
 
-# Make another temp dataset which has the principle components
+# Make another temp dataset which has the principal components
 phenogeno_pcs = phenogeno[['SAMPLE_ID', 'PC1', 'PC2', 'PC3']].drop_duplicates(subset=['SAMPLE_ID'])
 
 GARNET_dataset_covar_temp2 = pd.merge(left=GARNET_dataset_covar_temp1, right=phenogeno_pcs, how='left', left_on='IID', right_on='SAMPLE_ID')

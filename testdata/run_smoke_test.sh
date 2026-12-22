@@ -280,15 +280,21 @@ fi
 if [[ -f "${WORK}/${MERGED}/${MERGED}_temp2_updated.bim" ]]; then
   merge_bim="${WORK}/${MERGED}/${MERGED}_temp2_updated.bim"
   merge_n=$(wc -l < "${merge_bim}")
-  log "NOTE  merged bim variant count: ${merge_n}"
+  check "merged bim has 22 variants (shared SNP failing QC in DEMDAT only excluded from both)" \
+    test "${merge_n}" -eq 22
   check "merged bim contains shared SNP 1:100000 with chr/pos filled" \
     grep -q $'^1\t1:100000\t0\t100000\t' "${merge_bim}"
+  check "merged bim excludes shared SNP 1:200000 that failed QC in DEMDAT only" \
+    test "$(grep -c $'\t1:200000\t' "${merge_bim}" || true)" -eq 0
   check "merged bim does not contain DEMDAT-only SNP 1:410000" \
     test "$(grep -c $'\t1:410000\t' "${merge_bim}" || true)" -eq 0
   check "merged bim does not contain SIMSET-only SNP 1:510000" \
     test "$(grep -c $'\t1:510000\t' "${merge_bim}" || true)" -eq 0
   check "merged bim has numeric chr, colon ID, and numeric POS on every row" \
     bim_chr_pos_clean "${merge_bim}"
+  w_cols=$(head -n1 "${WORK}/${MERGED}/${MERGED}_temp2_w_chrpos.bim" | gawk -F'\t' '{print NF}')
+  check "merged intermediate _w_chrpos.bim has exactly 8 columns (no glob spillover)" \
+    test "${w_cols}" -eq 8
 fi
 
 if [[ -f "${WORK}/${MERGED}/${MERGED}_temp2_updated.fam" ]]; then

@@ -2,10 +2,10 @@
 # Exit on the first failed command, including a failure in the middle of a pipeline.
 set -eo pipefail
 
-# This script will combine MaCH and minimac imputed data for consent groups from the same study. For example,
-# it can combine the two consent groups of WHI SHARE data available from dbGaP.
+# This script merges two or more converted MaCH/minimac datasets from the same study
+# (for example, WHI GARNET and WHIMS) into a single PLINK 1 fileset.
 
-# Path of the *allchr.pdat input files - (should be the dir used in ${dose2plinkout}"/"${dataset}" from convert-mac-module.sh)
+# Path of the *allchr.pdat input files (output directories from convert-mac-module.sh)
 
 ########################################################################
 
@@ -75,7 +75,7 @@ then
     exit 1
 fi
 
-# sense check given consent directories exist, can also check for correct data etc.
+# sense check given dataset directories exist
 for idx in "${!datasets[@]}"
 do
     datasets[$idx]="${datasets[$idx]%/}"
@@ -99,23 +99,13 @@ do
     printf "\n\t $dir"
 done
 
-
-printf "\n\nOuputting to (-o): ${out_dir}\n"
+printf "\n\nOutputting to (-o): ${out_dir}\n"
 printf "\nOutput file prefix (-n): ${output_name}\n\n"
 
 
-
-printf "output dir: ${out_dir}"
-
-
-#### Define recursive_comm function that will be used in later steps to recurvisely compare files:
-
-
-
-#### Define recursive_comm function that will be used in later steps to recurvisely compare files:
+#### Define recursive_comm function used below to intersect sorted SNP-set files:
 function recursive_comm {
-    # function to get all common snps between an array of files
-    # expects a single input of an array of files to compare
+    # Return lines common to all sorted files passed as arguments
     arr=( "$@" )
 
     if [ "${#arr[@]}" -eq 2 ]; then
@@ -130,23 +120,21 @@ function recursive_comm {
 }
 
 
-
-
 ############### Pipeline Start ###############
 
 
 # Generate the set of SNPs in each dataset #
 snp_set_files=()
 for i in "${datasets[@]}"; do
-  echo "Generating SNP set for "${i}""
-  #take name of folder as the name for each individual dataset
+  echo "Generating SNP set for ${i}"
+  # take name of folder as the name for each individual dataset
   dtst=$(basename "$i")
   # remove the first line as it contains header
-  tail -n +2  "${i}"/"${dtst}"_allchr.pdat | gawk '{print $1,$2,$3}' | sort > "${out_dir}"/"${dtst}"_snp-set.tsv
-  tail -n +2  "${i}"/"${dtst}"_allchr.pdat | gawk '{print $1,$2,$3}' | sort > "${i}"/"${dtst}"_snp-set.tsv
+  tail -n +2 "${i}"/"${dtst}"_allchr.pdat | gawk '{print $1,$2,$3}' | sort > "${out_dir}"/"${dtst}"_snp-set.tsv
+  tail -n +2 "${i}"/"${dtst}"_allchr.pdat | gawk '{print $1,$2,$3}' | sort > "${i}"/"${dtst}"_snp-set.tsv
   snp_set_files+=("${out_dir}"/"${dtst}"_snp-set.tsv)
 
-  echo "Finished generating SNP set for "${i}""
+  echo "Finished generating SNP set for ${i}"
 done
 echo "Completed Generating SNP sets"
 
@@ -155,63 +143,49 @@ echo "Generating file of shared snps between the datasets"
 recursive_comm "${snp_set_files[@]}" > "${out_dir}"/"${output_name}"_sharedsnps.tsv
 
 
-# NOTE: if any errors occur in this step, they are also likely to occur in the step below as the code is very similar #
-
-
-#echo "$(comm -12 "${out_dir}"/*_snp-set.tsv > "${out_dir}"/"${output_name}"_sharedsnps.tsv
-#echo "Done generating file of shared snps"
-#echo "$(cut -d ' ' -f 1 "${out_dir}"/"${output_name}"_sharedsnps.tsv > "${out_dir}"/"${output_name}"_shared_alleles.tsv
-
-
-
-
-# Generate map file for the combined dataset #
-# The below code generating the map files is based on the code above
+# Generate map file for each dataset #
 for i in "${datasets[@]}"; do
-
-  #take name of folder as the name for each individual dataset
+  # take name of folder as the name for each individual dataset
   dtst=$(basename "$i")
-    echo "Generating map file for "${dtst}" in directory "${i}""
+  echo "Generating map file for ${dtst} in directory ${i}"
   # remove the first line as it contains header
-  tail -n +2  "${i}"/"${dtst}"_allchr.pdat | gawk '{print 0,$1,0,0}' > "${i}"/"${dtst}".map
-  echo "Finished generating map file for "${dtst}""
+  tail -n +2 "${i}"/"${dtst}"_allchr.pdat | gawk '{print 0,$1,0,0}' > "${i}"/"${dtst}".map
+  echo "Finished generating map file for ${dtst}"
 done
 echo "Completed Generating map files for datasets"
 
 
-
-
-# Collect low quality SNPs
+# Collect low quality SNPs across all datasets so any SNP failing QC in any
+# dataset is excluded consistently before merging
 rm -rf "${out_dir}"/"${output_name}"_tempsnps.txt
 for i in "${datasets[@]}"; do
-  echo "Copying low quality snps for "${i}" to "${out_dir}" "
-cat "${i}"/*_all_chr_lq_all_snps.txt >> "${out_dir}"/"${output_name}"_tempsnps.txt
+  echo "Copying low quality snps for ${i} to ${out_dir}"
+  cat "${i}"/*_all_chr_lq_all_snps.txt >> "${out_dir}"/"${output_name}"_tempsnps.txt
 done
 echo "Finished combining low quality SNPs"
 
-# Keep only unique entries
+# Deduplicate low quality SNPs across datasets and thresholds
 sort -u "${out_dir}"/"${output_name}"_tempsnps.txt > "${out_dir}"/"${output_name}"_lq_all_snps.txt
 
 
 for i in "${datasets[@]}"; do
-  echo "importing "${i}" into plink2 format"
-  #take name of folder as the name for each individual dataset
+  echo "Importing ${i} into plink2 format"
+  # take name of folder as the name for each individual dataset
   dtst=$(basename "$i")
   plink2 --import-dosage "${i}"/"${dtst}"_allchr.pdat \
   --psam "${i}"/"${dtst}"_allchr.pfam \
   --map "${i}"/"${dtst}".map \
   --extract "${out_dir}"/"${output_name}"_sharedsnps.tsv \
-  --exclude "${i}"/*_lq_all_snps.txt \
+  --exclude "${out_dir}"/"${output_name}"_lq_all_snps.txt \
   --pheno "${i}"/"${dtst}"_pheno.tsv \
   --covar "${i}"/"${dtst}"_covar.tsv \
   --make-pgen \
   --out "${i}"/"${dtst}"_plink2_temp1
-echo "converting "${i}" into plink1 format"
+  echo "Converting ${i} into plink1 format"
   plink2 --pfile "${i}"/"${dtst}"_plink2_temp1 \
   --make-bed \
   --out "${i}"/"${dtst}"_plink1_temp1
 done
-
 
 
 rm -rf "${out_dir}"/"${output_name}"_plink1.txt
@@ -220,67 +194,18 @@ for i in "${datasets[@]}"; do
   echo "${i}"/"${dtst}"_plink1_temp1 >> "${out_dir}"/"${output_name}"_plink1.txt
 done
 
-#rm -rf "${out_dir}"/"${output_name}"_plink2.txt
-#for i in "${datasets[@]}"; do
-#  dtst=$(basename "$i")
-#  echo "${i}"/"${dtst}"_plink2_temp1 >> "${out_dir}"/"${output_name}"_plink2.txt
-#done
-
-
 
 plink --merge-list "${out_dir}"/"${output_name}"_plink1.txt --make-bed --out "${out_dir}"/"${output_name}"_temp2
-#plink2 --pmerge "${dataset_1_dir}"/WHIMS_dataset_plink2_temp1 "${dataset_2_dir}"/GARNET_dataset_plink2_temp1 --make-pgen --out "${out_dir}"/"${output_name}"_temp2
 
 
-
-# Correct bfiles of plink1 files ##
-
-#gawk 'BEGIN{FS="\t"; OFS="\t"}{print $3}' "${out_dir}"/"${output_name}"_temp2*.bim | gawk 'BEGIN{FS=":";OFS="\t"}{print $1,$2}' > "${out_dir}"/"${output_name}"_temp2_chrpos.bim
-gawk 'BEGIN{FS="\t"; OFS="\t"}{print $2}' "${out_dir}"/"${output_name}"_temp2.bim | gawk 'BEGIN{FS=":";OFS="\t"}{print $1,$2}'  > "${out_dir}"/"${output_name}"_temp2_chrpos.bim
-
+# Fill in chromosome and position on the merged PLINK 1 .bim from colon-delimited SNP IDs
+gawk 'BEGIN{FS="\t"; OFS="\t"}{print $2}' "${out_dir}"/"${output_name}"_temp2.bim | gawk 'BEGIN{FS=":";OFS="\t"}{print $1,$2}' > "${out_dir}"/"${output_name}"_temp2_chrpos.bim
 
 paste "${out_dir}"/"${output_name}"_temp2.bim "${out_dir}"/"${output_name}"_temp2_chrpos.bim > "${out_dir}"/"${output_name}"_temp2_w_chrpos.bim
-#paste "${out_dir}"/"${output_name}"_temp2.bim "${out_dir}"/"${output_name}"_temp2_chrpos.bim > "${out_dir}"/"${output_name}"_temp2_w_chrpos.bim
 
-
-#gawk 'BEGIN{FS="\t";OFS="\t"}{print $7,$2,$3,$8,$5, $6}'  "${out_dir}"/"${output_name}"_temp2_w_chrpos.pvar > "${out_dir}"/"${output_name}"_temp2_updated.pvar
-gawk 'BEGIN{FS="\t";OFS="\t"}{print $7,$2,$3,$8,$5, $6}' "${out_dir}"/"${output_name}"_temp2_w_chrpos.bim  > "${out_dir}"/"${output_name}"_temp2_updated.bim
-
+gawk 'BEGIN{FS="\t";OFS="\t"}{print $7,$2,$3,$8,$5,$6}' "${out_dir}"/"${output_name}"_temp2_w_chrpos.bim > "${out_dir}"/"${output_name}"_temp2_updated.bim
 
 echo "Copying other files in the set for plink compatibility..."
 cp "${out_dir}"/"${output_name}"_temp2.bed "${out_dir}"/"${output_name}"_temp2_updated.bed
-cp  "${out_dir}"/"${output_name}"_temp2.fam "${out_dir}"/"${output_name}"_temp2_updated.fam
-echo "Done"
-
-
-## Correct pfiles of plink2 files ##
-
-# Once the files have been imported into plink format the chromosome and position information must be updated as they are currently null.
-# To do this we will use information that is present within the pvar file.
-
-#echo "Generating files for "${output_name}" "
-
-
-# Print the 3rd column called ID from the pvar file and split it based on ':' then take the first and second element. Take off the header and add a new header and add to new file
-#echo "Taking ID and splitting into chromosome and position for later use..."
-#gawk 'BEGIN{FS="\t"; OFS="\t"}{print $3}' "${out_dir}"/"${output_name}"_temp2*.pvar | gawk 'BEGIN{FS=":";OFS="\t"}{print $1,$2}' | tail -n+2 | sed '1i #CHROM POS' > "${out_dir}"/"${output_name}"_temp2_chrpos.pvar
-
-
-# Paste the original pvar and the new intermediate file into another intermediate file
-#echo "Making temporary file..."
-#paste "${out_dir}"/"${output_name}"_temp2*.pvar "${out_dir}"/"${output_name}"_temp2_chrpos.pvar > "${out_dir}"/"${output_name}"_temp2_w_chrpos.pvar
-
-
-
-# Make a new pvar file with the corrected columns
-
-#echo "Make new pvar file with correct chromosome and position information..."
-#gawk 'BEGIN{FS="\t";OFS="\t"}{print $6,$7,$3,$4,$5}' "${out_dir}"/"${output_name}"_temp2_w_chrpos.pvar > "${out_dir}"/"${output_name}"_temp2_updated.pvar
-
-
-# Copy the other pfiles with a matching name so that plink2 knows they are together.
-
-#echo "Copying other files in the set for plink compatibility..."
-#cp "${out_dir}"/"${output_name}"_temp2*.psam "${out_dir}"/"${output_name}"_temp2_updated.psam
-#cp  "${out_dir}"/"${output_name}"_temp2*.pgen "${out_dir}"/"${output_name}"_temp2_updated.pgen
+cp "${out_dir}"/"${output_name}"_temp2.fam "${out_dir}"/"${output_name}"_temp2_updated.fam
 echo "Done"

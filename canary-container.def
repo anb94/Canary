@@ -54,7 +54,7 @@ From: ubuntu:20.04
 
 
   # Install plink2
-    ## Change to root directort
+    ## Change to root directory
     cd /
     mkdir plink2
     cd plink2
