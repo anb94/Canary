@@ -38,7 +38,7 @@ do
             ;;
         h)
             Help
-            exit 1
+            exit 0
             ;;
         \?)
             printf "\nInvalid option passed: -$OPTARG. See usage below.\n"
@@ -64,8 +64,10 @@ then
 fi
 
 # sense check given dataset directories exist
-for dir in "${datasets[@]}"
+for idx in "${!datasets[@]}"
 do
+    datasets[$idx]="${datasets[$idx]%/}"
+    dir="${datasets[$idx]}"
     if [ ! -d "$dir" ]
     then
         printf "\n\" $dir \" does not seem to be a valid directory, "
@@ -73,6 +75,9 @@ do
         exit 1
     fi
 done
+
+out_dir="${out_dir%/}"
+mkdir -p "${out_dir}"
 
 # display a helpful message of inputs
 printf "\nUsing directories (-d):\n"
@@ -98,7 +103,7 @@ done
 echo "Finished combining low quality SNPs"
 
 # Keep only unique entries
-sort "${out_dir}"/"${output_name}"_tempsnps.txt | uniq -u > "${out_dir}"/"${output_name}"_lq_all_snps.txt
+sort -u "${out_dir}"/"${output_name}"_tempsnps.txt > "${out_dir}"/"${output_name}"_lq_all_snps.txt
 
 
 # One dataset has no second SNP list to intersect. Build the map from its own .pdat.
@@ -136,7 +141,7 @@ for i in "${datasets[@]}"; do
   gawk 'BEGIN{FS="\t"; OFS="\t"}{print $2}' "${i}"/"${dtst}"_plink1_temp1.bim | gawk 'BEGIN{FS=":";OFS="\t"}{print $1,$2}'  > "${i}"/"${dtst}"_plink1_temp1_chrpos.bim
 
 
-  paste "${i}"/"${dtst}"_plink1_temp1*.bim "${i}"/"${dtst}"_plink1_temp1_chrpos.bim > "${i}"/"${dtst}"_plink1_temp1_w_chrpos.bim
+  paste "${i}"/"${dtst}"_plink1_temp1.bim "${i}"/"${dtst}"_plink1_temp1_chrpos.bim > "${i}"/"${dtst}"_plink1_temp1_w_chrpos.bim
   #paste "${i}"/"${dtst}"_temp2.bim "${i}"/"${dtst}"_temp2_chrpos.bim > "${i}"/"${dtst}"_temp2_w_chrpos.bim
 
 

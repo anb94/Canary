@@ -43,7 +43,7 @@ do
             ;;
         h)
             Help
-            exit 1
+            exit 0
             ;;
         \?)
             printf "\nInvalid option passed: -$OPTARG. See usage below.\n"
@@ -76,8 +76,10 @@ then
 fi
 
 # sense check given consent directories exist, can also check for correct data etc.
-for dir in "${datasets[@]}"
+for idx in "${!datasets[@]}"
 do
+    datasets[$idx]="${datasets[$idx]%/}"
+    dir="${datasets[$idx]}"
     if [ ! -d "$dir" ]
     then
         printf "\n\" $dir \" does not seem to be a valid directory, "
@@ -86,6 +88,7 @@ do
     fi
 done
 
+out_dir="${out_dir%/}"
 mkdir -p "${out_dir}"
 
 # display a helpful message of inputs
@@ -133,6 +136,7 @@ function recursive_comm {
 
 
 # Generate the set of SNPs in each dataset #
+snp_set_files=()
 for i in "${datasets[@]}"; do
   echo "Generating SNP set for "${i}""
   #take name of folder as the name for each individual dataset
@@ -140,24 +144,15 @@ for i in "${datasets[@]}"; do
   # remove the first line as it contains header
   tail -n +2  "${i}"/"${dtst}"_allchr.pdat | gawk '{print $1,$2,$3}' | sort > "${out_dir}"/"${dtst}"_snp-set.tsv
   tail -n +2  "${i}"/"${dtst}"_allchr.pdat | gawk '{print $1,$2,$3}' | sort > "${i}"/"${dtst}"_snp-set.tsv
+  snp_set_files+=("${out_dir}"/"${dtst}"_snp-set.tsv)
 
   echo "Finished generating SNP set for "${i}""
 done
 echo "Completed Generating SNP sets"
 
-
-
-# build array of all snp-set tsvs in given output dir
-IFS=$'\n'
-snp_set_files=($(find "${out_dir}" -name "*_snp-set.tsv"))
-unset IFS
-
-# find all common snps between files
-recursive_comm "${snp_set_files[@]}" > "${out_dir}"/"${output_name}"_sharedsnps.tsv
-
 echo "Generating file of shared snps between the datasets"
-# Use the script multi_comm to compare all input files for common SNPs
-recursive_comm  "${out_dir}"/*_snp-set.tsv > "${out_dir}"/"${output_name}"_sharedsnps.tsv
+# find all common snps between the current datasets
+recursive_comm "${snp_set_files[@]}" > "${out_dir}"/"${output_name}"_sharedsnps.tsv
 
 
 # NOTE: if any errors occur in this step, they are also likely to occur in the step below as the code is very similar #
@@ -195,7 +190,7 @@ done
 echo "Finished combining low quality SNPs"
 
 # Keep only unique entries
-sort "${out_dir}"/"${output_name}"_tempsnps.txt | uniq -u > "${out_dir}"/"${output_name}"_lq_all_snps.txt
+sort -u "${out_dir}"/"${output_name}"_tempsnps.txt > "${out_dir}"/"${output_name}"_lq_all_snps.txt
 
 
 for i in "${datasets[@]}"; do
@@ -244,7 +239,7 @@ plink --merge-list "${out_dir}"/"${output_name}"_plink1.txt --make-bed --out "${
 gawk 'BEGIN{FS="\t"; OFS="\t"}{print $2}' "${out_dir}"/"${output_name}"_temp2.bim | gawk 'BEGIN{FS=":";OFS="\t"}{print $1,$2}'  > "${out_dir}"/"${output_name}"_temp2_chrpos.bim
 
 
-paste "${out_dir}"/"${output_name}"_temp2*.bim "${out_dir}"/"${output_name}"_temp2_chrpos.bim > "${out_dir}"/"${output_name}"_temp2_w_chrpos.bim
+paste "${out_dir}"/"${output_name}"_temp2.bim "${out_dir}"/"${output_name}"_temp2_chrpos.bim > "${out_dir}"/"${output_name}"_temp2_w_chrpos.bim
 #paste "${out_dir}"/"${output_name}"_temp2.bim "${out_dir}"/"${output_name}"_temp2_chrpos.bim > "${out_dir}"/"${output_name}"_temp2_w_chrpos.bim
 
 

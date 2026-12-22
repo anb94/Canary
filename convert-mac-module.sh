@@ -44,7 +44,7 @@ do
             ;;
         h)
             Help
-            exit 1
+            exit 0
             ;;
         \?)
             printf "\nInvalid option passed: -$OPTARG. See usage below.\n"
@@ -167,7 +167,7 @@ echo "Completed Concatenating ${dataset} Consent Groups"
 
 # As all info files in the study should be identical, copy info files from only one consent group
 for ((i=1; i<=22; i++)); do
-  echo "Copying ${dataset} info file for for chromosome ${i}"
+  echo "Copying ${dataset} info file for chromosome ${i}"
   # Same chromosome pattern as the .dose files above.
   cp "${consent_groups[0]}"/*chr"${i}"[a-z]*.info* "${out_dir}"/"${dataset}"_chr"${i}".info
 done
@@ -210,14 +210,14 @@ echo "Completed Generating low quality SNPs"
 # Append the low qual 0.3 snp files to a combined file
 rm -f "${out_dir}"/"${dataset}"_all_chr_lq03_snps.txt
 for ((i=1; i<=22; i++)); do
-  echo "Collecting low quality (cut-off 0.03) for "${dataset}" chrosome ${i}"
+  echo "Collecting low quality (cut-off 0.3) for "${dataset}" chromosome ${i}"
   cat "${out_dir}"/"${dataset}"_chr"${i}"_lq03_snps.txt >> "${out_dir}"/"${dataset}"_all_chr_lq03_snps.txt
 done
 
 # Append the low qual 0.8 snp files to a combined file
 rm -f "${out_dir}"/"${dataset}"_all_chr_lq08_snps.txt
 for ((i=1; i<=22; i++)); do
-  echo "Collecting low quality (cut-off 0.08) for "${dataset}" chrosome ${i}"
+  echo "Collecting low quality (cut-off 0.8) for "${dataset}" chromosome ${i}"
   cat "${out_dir}"/"${dataset}"_chr"${i}"_lq08_snps.txt >> "${out_dir}"/"${dataset}"_all_chr_lq08_snps.txt
 done
 echo "Completed collecting low quality SNPs"
@@ -236,6 +236,7 @@ cat "${out_dir}"/"${dataset}"_all_chr_lq08_snps.txt >> "${out_dir}"/"${dataset}"
 #### NOTE ---- CHANGE THIS TO ASK DO THEY EQUAL eachother with n-1 since one has header as a QC
 # e.g. Chromosome '2' info has '1765129' rows and dose has '1765130' columns  columns is 1 more than rows
 
+rm -f "${out_dir}"/"${dataset}"_qc-checklength.log
 for ((i=1; i<=22; i++)); do
   echo "Generating QC for dose and info file length....Doing Chromosome ${i}"
   info=$(gawk 'END{print NR}' "${out_dir}"/"${dataset}"_chr"${i}".info)

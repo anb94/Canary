@@ -36,7 +36,7 @@ do
             ;;
         h)
             Help
-            exit 1
+            exit 0
             ;;
         \?)
             printf "\nInvalid option passed: -$OPTARG. See usage below.\n"
@@ -67,6 +67,8 @@ then
     printf "please check the directory passed with -d\n\n"
     exit 1
 fi
+
+dataset_dir="${dataset_dir%/}"
 
 
 # display a helpful message of inputs
@@ -108,7 +110,7 @@ plink2 --pfile "${dataset_dir}"/"${dataset}"_plink2_temp1 \
 gawk 'BEGIN{FS="\t"; OFS="\t"}{print $2}' "${dataset_dir}"/"${dataset}"_plink1_temp1.bim | gawk 'BEGIN{FS=":";OFS="\t"}{print $1,$2}'  > "${dataset_dir}"/"${dataset}"_plink1_temp1_chrpos.bim
 
 
-paste "${dataset_dir}"/"${dataset}"_plink1_temp1*.bim "${dataset_dir}"/"${dataset}"_plink1_temp1_chrpos.bim > "${dataset_dir}"/"${dataset}"_plink1_temp1_w_chrpos.bim
+paste "${dataset_dir}"/"${dataset}"_plink1_temp1.bim "${dataset_dir}"/"${dataset}"_plink1_temp1_chrpos.bim > "${dataset_dir}"/"${dataset}"_plink1_temp1_w_chrpos.bim
 #paste "${dataset_dir}"/"${dataset}"_temp2.bim "${dataset_dir}"/"${dataset}"_temp2_chrpos.bim > "${dataset_dir}"/"${dataset}"_temp2_w_chrpos.bim
 
 

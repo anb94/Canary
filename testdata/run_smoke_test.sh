@@ -272,11 +272,9 @@ if [[ -f "${WORK}/${MERGED}/${MERGED}_sharedsnps.tsv" ]]; then
 fi
 
 if [[ -f "${WORK}/${MERGED}/${MERGED}_lq_all_snps.txt" ]]; then
-  # convert concatenates lq03+lq08, so Rsq<0.3 SNPs appear twice. combine then
-  # uses sort | uniq -u, which DROPS any line that is not unique.
-  uniq_u_n=$(wc -l < "${WORK}/${MERGED}/${MERGED}_lq_all_snps.txt")
-  log "NOTE  combined LQ list (sort | uniq -u) has ${uniq_u_n} lines"
-  notes+=("combine-datasets-module.sh builds ${MERGED}_lq_all_snps.txt with 'uniq -u' (unique lines only). Lines that appear more than once are dropped. The plink2 import actually excludes each dataset's own *_lq_all_snps.txt, so this combined list is unused.")
+  # 22 chr x 2 unique LQ SNPs (shared 200000 Rsq<0.8 + DEMDAT-only 610000 Rsq<0.3).
+  lq_merged_n=$(wc -l < "${WORK}/${MERGED}/${MERGED}_lq_all_snps.txt")
+  check "combined LQ list (sort -u) has 44 unique SNPs" test "${lq_merged_n}" -eq 44
 fi
 
 if [[ -f "${WORK}/${MERGED}/${MERGED}_temp2_updated.bim" ]]; then

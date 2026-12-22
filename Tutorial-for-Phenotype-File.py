@@ -109,7 +109,7 @@ WHIMS_geno_samples = pd.read_csv(os.path.join(WHIMS_genodir, "WHIMS_allchr.tsv")
 
 
 # Keep the imputation study (phs000746) and attach its subject id to each genotype sample.
-WHI_Sample_filt_746 = WHI_Sample[WHI_Sample.STUDY.str.match('phs000746')]
+WHI_Sample_filt_746 = WHI_Sample[WHI_Sample.STUDY.str.match('phs000746', na=False)]
 
 GARNET_dataset_temp1= pd.merge(left=GARNET_geno_samples, right=WHI_Sample_filt_746[['SAMPLE_ID', 'dbGaP_Subject_ID']], how='left', left_on='FID', right_on='SAMPLE_ID')
 WHIMS_dataset_temp1= pd.merge(left=WHIMS_geno_samples, right=WHI_Sample_filt_746[['SAMPLE_ID', 'dbGaP_Subject_ID']], how='left', left_on='FID', right_on='SAMPLE_ID')
@@ -263,6 +263,7 @@ def controls_for_matched_subjects(dataset):
     matched = dataset['dbGaP_Subject_ID'].notna()
     phenotype.loc[matched, 'case'] = phenotype.loc[matched, 'case'].fillna(1)
     phenotype['case'] = phenotype['case'].fillna(-9).astype(int)
+    phenotype['sex'] = phenotype['sex'].fillna(0).astype(int)
     return phenotype
 
 GARNET_dataset_pfam = controls_for_matched_subjects(GARNET_dataset_temp2)
@@ -285,9 +286,10 @@ GARNET_dataset_covar_temp1 = GARNET_dataset_temp2[['FID', 'IID', 'AGE', 'race', 
 WHIMS_dataset_covar_temp1 = WHIMS_dataset_temp2[['FID', 'IID','AGE', 'race', 'HISTORY_DIABETES', 'MEAN_BMI', 'MEAN_WHR', 'PANCREATITIS', 'PAN_CAN_MONTHS_SURVIVED', 'DECEASED']].copy()
 
 # Make another temp dataset which has the principle components
+phenogeno_pcs = phenogeno[['SAMPLE_ID', 'PC1', 'PC2', 'PC3']].drop_duplicates(subset=['SAMPLE_ID'])
 
-GARNET_dataset_covar_temp2 = pd.merge(left=GARNET_dataset_covar_temp1, right=phenogeno[['SAMPLE_ID','PC1', 'PC2', 'PC3']], how='left', left_on='IID', right_on='SAMPLE_ID')
-WHIMS_dataset_covar_temp2 = pd.merge(left=WHIMS_dataset_covar_temp1, right=phenogeno[['SAMPLE_ID','PC1', 'PC2', 'PC3']], how='left', left_on='IID', right_on='SAMPLE_ID')
+GARNET_dataset_covar_temp2 = pd.merge(left=GARNET_dataset_covar_temp1, right=phenogeno_pcs, how='left', left_on='IID', right_on='SAMPLE_ID')
+WHIMS_dataset_covar_temp2 = pd.merge(left=WHIMS_dataset_covar_temp1, right=phenogeno_pcs, how='left', left_on='IID', right_on='SAMPLE_ID')
 
 
 # Make the final covariate file with the columns in the order required by PLINK
