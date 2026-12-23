@@ -1,12 +1,17 @@
 <p align="center">
-    <img src="canarylogo.png" alt="Canary logo">
+    <img src="canarylogo.png" alt="Canary v2.0 logo">
 </p>
 
-# Canary
+# Canary v2.0
 
 ## Introduction
 
-Canary is a bioinformatics tool published in BMC Bioinformatics (<https://link.springer.com/article/10.1186/s12859-022-04822-8>) that converts legacy MaCH and minimac dosage files (`.dose` and `.info`) into dosage-preserving PLINK 2 files (`.pgen`, `.pvar`, `.psam`), with optional PLINK 1 hard-call export. The container also includes software commonly used for GWAS.
+Canary is a bioinformatics tool originally published (v1.0) in BMC Bioinformatics (<https://link.springer.com/article/10.1186/s12859-022-04822-8>) that converts legacy MaCH and minimac dosage files (`.dose` and `.info`) into dosage-preserving PLINK 2 files (`.pgen`, `.pvar`, `.psam`), with optional PLINK 1 hard-call export. The container also includes software commonly used for GWAS.
+
+> **What's new in v2.0:**
+> - **Dosage-preserving PLINK 2 pipeline:** primary output is now `.pgen`/`.pvar`/`.psam` (preserving continuous `0–2` imputed dosages and merging cohorts via `plink2 --pmerge-list` with automatic swapped-allele alignment), with opt-in `-b` for legacy PLINK 1 `.bed`/`.bim`/`.fam` hard calls.
+> - **Stronger input & QC checks:** validates `.info` markers and alleles across consent groups, flags SNPs failing `Rsq` (`-r`, default `0.8`) in any consent group or dataset, enforces `.dose`/`.info` dimensions, rejects duplicate sample IDs on merge, and adds optional chrX (`-x`) and palindromic SNP exclusion (`-P`).
+> - **Modernized container & tutorial:** upgraded `canary-container.def` to **Ubuntu 24.04 LTS** with Apptainer support, and updated `Tutorial-for-Phenotype-File.py` with baseline BMI/WHR, collider-free GWAS covariates, dummy-encoded `race`, and `NA` missing coding.
 
 > **When to use Canary:** Canary is built for researchers working with legacy MaCH/minimac `.mldose` + `.mlinfo` cohorts (such as dbGaP Women's Health Initiative [WHI] datasets), which PLINK 2 cannot read directly. If your imputed data is already in modern **VCF/BCF** or **BGEN** format (e.g., TOPMed, Michigan Imputation Server, UK Biobank), you can import and analyze it directly with PLINK 2 without Canary.
 
@@ -254,7 +259,3 @@ apptainer exec ~/Canary/Canary.sif bash testdata/run_smoke_test.sh
 ```
 
 See `testdata/README.md` for details.
-
-### Canary Logo Credit
-
-Canary logo was created using an original image from <a href="https://www.vecteezy.com/free-vector/nature">Nature Vectors by Vecteezy</a>.
