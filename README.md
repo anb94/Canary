@@ -30,11 +30,11 @@ Users are recommended to familiarise themselves with terms of use of the above s
 
 In order to use Canary you must have Singularity or Apptainer (a drop-in replacement for `singularity` commands) installed on your system. To install, please follow the Singularity guide at <https://docs.sylabs.io/guides/latest/user-guide/quick_start.html#quick-installation-steps> or the Apptainer guide at <https://apptainer.org/docs/admin/main/installation.html>.
 
-Any operating system that has Singularity/Apptainer installed can run Canary. This is because Canary utilises container technology and therefore does not need any other software installed on the system as it is installed in the container. The Canary container uses Ubuntu 20.04.
+Any operating system that has Singularity/Apptainer installed can run Canary. This is because Canary utilises container technology and therefore does not need any other software installed on the system as it is installed in the container. The Canary container uses Ubuntu 24.04 LTS.
 
 A Linux machine is the most straightforward place to install Singularity/Apptainer and build the container.
 
-Building the container should take approximately 30 minutes and will occupy approximately 1.2GB of space.
+Building the container typically takes 5–10 minutes (most R/CRAN dependencies are installed from Ubuntu 24.04 binary packages) and occupies approximately 1GB of space.
 
 Total time from installation of Singularity/Apptainer, building the container and moving it to an HPC environment is approximately 1 hour, depending on upload and download speeds.
 
