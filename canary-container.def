@@ -1,96 +1,85 @@
 Bootstrap: docker
-From: ubuntu:20.04
+From: ubuntu:24.04
 
 %post
-  # Update the package manager
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    export TZ=Europe/London
+
+    # Base toolchain, GWAS utilities, Python venv, and precompiled R/CRAN/Bioconductor packages
     apt-get update
     apt-get upgrade -y
-  # Install necessary packages
-    DEBIAN_FRONTEND=noninteractive
-    apt-get -y install tzdata
-    apt install -y python3 python3-pip build-essential software-properties-common wget ubuntu-drivers-common tar bzip2 curl sed zip zlib1g-dev gawk bcftools
-    apt-get update
-    apt-get upgrade -y
-    pip3 install --upgrade pip
-    pip3 install numpy pandas bgen-reader pybgen biopython
-    apt-get update
-    apt-get upgrade -y
-
-  # Installing sra-toolkit
-    ## Change to root directory
-    cd /
-    ## Download SRA toolkit from ncbi
-    wget https://ftp-trace.ncbi.nlm.nih.gov/sra/sdk/2.10.8/sratoolkit.2.10.8-ubuntu64.tar.gz
-    ## Extract the toolkit
-    tar -xzf sratoolkit.2.10.8-ubuntu64.tar.gz
-    ## Remove the extracted toolkit
-    rm -rf sratoolkit.2.10.8-ubuntu64.tar.gz
-
-  # Installing GCTA
-    ## Change to root directory
-    cd /
-    mkdir gcta
-    cd gcta
-    # Download the file
-    # The lab site returns a bot page to wget's default user agent.
-    wget --user-agent="Mozilla/5.0" --referer="https://yanglab.westlake.edu.cn/software/gcta/" https://yanglab.westlake.edu.cn/software/gcta/bin/gcta_1.93.2beta.zip
-    # Unzip the file
-    unzip gcta_1.93.2beta.zip
-    ln -sfn /gcta/gcta_1.93.2beta/gcta64 /gcta/gcta
-    # Remove zip file
-    rm -rf gcta_1.93.2beta.zip
-
-  # install plink1.9
-    #change to root directory
-    cd /
-    mkdir plink1
-    cd plink1
-    #download plink1.9
-    wget -O plink.zip https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_latest.zip
-    #unzip
-    unzip plink.zip
-    #remove plink.zip
-    rm -rf plink.zip
-
-
-  # Install plink2
-    ## Change to root directory
-    cd /
-    mkdir plink2
-    cd plink2
-    ## Download plink2
-    wget -O plink2.zip https://s3.amazonaws.com/plink2-assets/plink2_linux_x86_64_latest.zip
-    ## unzip the file
-    unzip plink2.zip
-    ## remove the zip file
-    rm -rf plink2.zip
-
-  # Download and install dose2plink
-    cd /
-    curl -O https://raw.githubusercontent.com/anb94/plink-ng/master/1.9/dose2plink.c || curl -O https://cdn.jsdelivr.net/gh/anb94/plink-ng@master/1.9/dose2plink.c
-    gcc /dose2plink.c -lz -o /dose2plink
-    mkdir dosetoplink
-    mv /dose2plink /dosetoplink
-
-
-
-  # Install R and R packages
-  
     ln -fs /usr/share/zoneinfo/Europe/London /etc/localtime
-    # cmake, fontconfig, harfbuzz, fribidi, and libuv are required to compile tidyverse.
-    # bzip2 and lzma are required by the GWASTools dependency stack.
-    apt-get install -y default-jre openjdk-11-jre-headless openjdk-8-jre-headless default-jdk libcurl4 libcurl4-openssl-dev libxml2-dev libssl-dev cmake pkg-config libfontconfig1-dev libfreetype6-dev libharfbuzz-dev libfribidi-dev libpng-dev libtiff5-dev libjpeg-dev libwebp-dev libcairo2-dev libuv1-dev libbz2-dev liblzma-dev libgit2-dev
-    apt-key adv --keyserver keyserver.ubuntu.com --recv-keys E298A3A825C0D65DFD57CBB651716619E084DAB9
-    add-apt-repository "deb https://cloud.r-project.org/bin/linux/ubuntu $(lsb_release -cs)-cran40/"
-    add-apt-repository "deb http://archive.ubuntu.com/ubuntu/ $(lsb_release -cs)-backports main restricted universe multiverse"
-    apt-get update
-    apt-get upgrade -y
-    apt-get install -y r-base r-base-dev
-    R --vanilla -e 'install.packages("BiocManager", repos="https://cloud.r-project.org"); BiocManager::install("GWASTools", ask=FALSE, update=FALSE); if (!requireNamespace("GWASTools", quietly=TRUE)) quit(status=1)'
-    R --vanilla -e 'install.packages(c("tidyverse","qqman"), lib="/usr/local/lib/R/site-library", repos="https://cloud.r-project.org", Ncpus=4); if (!requireNamespace("tidyverse", quietly=TRUE) || !requireNamespace("qqman", quietly=TRUE)) quit(status=1)'
+    apt-get install -y --no-install-recommends \
+        tzdata ca-certificates gnupg \
+        python3 python3-pip python3-venv python3-dev \
+        build-essential wget curl tar bzip2 sed zip unzip zlib1g-dev gawk bcftools \
+        default-jre-headless default-jdk \
+        libcurl4-openssl-dev libxml2-dev libssl-dev cmake pkg-config \
+        libfontconfig1-dev libfreetype6-dev libharfbuzz-dev libfribidi-dev \
+        libpng-dev libtiff-dev libjpeg-dev libwebp-dev libcairo2-dev \
+        libuv1-dev libbz2-dev liblzma-dev libgit2-dev \
+        r-base r-base-dev \
+        r-cran-tidyverse r-cran-qqman r-cran-biocmanager \
+        r-cran-sandwich r-cran-lmtest r-cran-quantreg r-cran-survival \
+        r-cran-broom r-cran-dbi r-cran-rsqlite \
+        r-bioc-biobase r-bioc-biocgenerics r-bioc-dnacopy r-bioc-genomicranges
+
+    # Python packages installed in an isolated venv (PEP 668 compliant on Ubuntu 24.04)
+    python3 -m venv /opt/canary-venv
+    /opt/canary-venv/bin/pip install --no-cache-dir --upgrade pip setuptools
+    /opt/canary-venv/bin/pip install --no-cache-dir \
+        numpy pandas biopython bgen-reader pybgen
+
+    # Install SRA Toolkit
+    cd /
+    wget -q https://ftp-trace.ncbi.nlm.nih.gov/sra/sdk/2.10.8/sratoolkit.2.10.8-ubuntu64.tar.gz
+    tar -xzf sratoolkit.2.10.8-ubuntu64.tar.gz
+    rm -f sratoolkit.2.10.8-ubuntu64.tar.gz
+
+    # Install GCTA
+    mkdir -p /gcta
+    cd /gcta
+    # The lab site returns a bot page to wget's default user agent.
+    wget -q --user-agent="Mozilla/5.0" \
+        --referer="https://yanglab.westlake.edu.cn/software/gcta/" \
+        https://yanglab.westlake.edu.cn/software/gcta/bin/gcta_1.93.2beta.zip
+    unzip -q gcta_1.93.2beta.zip
+    ln -sfn /gcta/gcta_1.93.2beta/gcta64 /gcta/gcta
+    rm -f gcta_1.93.2beta.zip
+
+    # Install PLINK 1.9
+    mkdir -p /plink1
+    cd /plink1
+    wget -q -O plink.zip https://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_latest.zip
+    unzip -q plink.zip
+    rm -f plink.zip
+
+    # Install PLINK 2
+    mkdir -p /plink2
+    cd /plink2
+    wget -q -O plink2.zip https://s3.amazonaws.com/plink2-assets/plink2_linux_x86_64_latest.zip
+    unzip -q plink2.zip
+    rm -f plink2.zip
+
+    # Download and compile dose2plink
+    cd /
+    curl -fsSLO https://raw.githubusercontent.com/anb94/plink-ng/master/1.9/dose2plink.c \
+        || curl -fsSLO https://cdn.jsdelivr.net/gh/anb94/plink-ng@master/1.9/dose2plink.c
+    gcc -O2 /dose2plink.c -lz -o /dose2plink
+    mkdir -p /dosetoplink
+    mv /dose2plink /dosetoplink/dose2plink
+    rm -f /dose2plink.c
+
+    # Install GWASTools (Bioconductor 3.18 matches Ubuntu 24.04 R 4.3.3) and verify all R packages
+    R --vanilla -e 'BiocManager::install("GWASTools", version="3.18", ask=FALSE, update=FALSE, Ncpus=4); for (p in c("GWASTools", "tidyverse", "qqman")) if (!requireNamespace(p, quietly=TRUE)) quit(status=1)'
+
+    # Clean apt cache to keep container size small
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
 
 %environment
     export LC_ALL=C
-    export PATH=/sratoolkit.2.10.8-ubuntu64/bin:/gcta:/plink2:/plink1:/dosetoplink:$PATH
+    export PATH=/opt/canary-venv/bin:/sratoolkit.2.10.8-ubuntu64/bin:/gcta:/plink2:/plink1:/dosetoplink:$PATH
     export DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true
     export TZ=Europe/London

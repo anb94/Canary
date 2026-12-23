@@ -97,7 +97,7 @@ def build_phenotype_table(form2, form30, form41, form80, outc_ct_os, outc_cancer
         on='dbGaP_Subject_ID',
     )
     my_pheno = pd.merge(my_pheno, f80_base, how='left', on='dbGaP_Subject_ID')
-    my_pheno['has_followup'] = my_pheno['has_followup'].fillna(False)
+    my_pheno['has_followup'] = my_pheno['has_followup'].eq(True)
 
     # WHI participants are women, so sex is 2 for every matched subject.
     # PLINK codes sex as 1 = male, 2 = female, 0 = unknown.
@@ -143,7 +143,7 @@ def controls_for_matched_subjects(dataset):
     """
     phenotype = dataset[['FID', 'IID', 'In-Fam-ID-Dad', 'In-Fam-ID-Mum', 'sex', 'case']].copy()
     has_followup = (
-        dataset['has_followup'].fillna(False).astype(bool)
+        dataset['has_followup'].eq(True)
         if 'has_followup' in dataset.columns
         else dataset['dbGaP_Subject_ID'].notna()
     )
