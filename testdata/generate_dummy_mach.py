@@ -8,13 +8,13 @@ Each .dose line is FID->IID MLDOSE <one dosage per SNP>.
 Each .info file is a MaCH mlinfo header (SNP Al1 Al2 Freq1 MAF Quality Rsq)
 plus one row per SNP. Rsq is column 7.
 
-Every SNP ID is colon-delimited chr:pos or chr:pos:ref:alt so
-correct-plinkfiles.sh can fill numeric chromosome and position. There are
-no rs IDs.
+Every SNP ID is colon-delimited chr:pos or chr:pos:ref:alt so Canary can
+populate real numeric chromosome and position. There are no rs IDs.
 
-TOYSET has two input groups so concatenation is exercised. DEMDAT and SIMSET
-are smaller second datasets that share some SNPs and differ on others, for
-combine-datasets-module.sh.
+TOYSET has two input groups and chromosomes 1-22 plus X so concatenation,
+chrX (-x), and cross-consent-group Rsq QC are exercised. DEMDAT and SIMSET
+include realistic non-integer imputed dosages (0.05, 0.25, 0.85, 1.15, 1.85),
+a swapped-allele shared variant, and a shared variant failing QC in DEMDAT only.
 """
 
 from __future__ import annotations
@@ -25,10 +25,11 @@ import re
 import shutil
 from pathlib import Path
 
-CHROMS = range(1, 23)
+AUTOSOMES = tuple(str(c) for c in range(1, 23))
+CHROMS_WITH_X = AUTOSOMES + ("X",)
 
 # Dummy letter immediately after the chromosome number (convert-mac-module.sh
-# requires [a-z] there so chr1 does not also match chr10–chr19). This is not
+# requires [a-z] there so chr1 does not also match chr10-chr19). This is not
 # an ancestry or study code.
 PANEL_TAG = "x"
 
@@ -39,7 +40,6 @@ SECOND = "DEMDAT"
 THIRD = "SIMSET"
 
 # (snp_id_template, al1, al2, rsq, role)
-# Templates may contain {chrom}, {pos_*}, {al1}, {al2}.
 PRIMARY_SNPS = (
     ("{chrom}:{pos_keep}", "A", "G", 0.95, "keep_chrpos"),
     ("{chrom}:{pos_lq08}", "C", "T", 0.55, "lq08"),
@@ -49,13 +49,15 @@ PRIMARY_SNPS = (
 
 SECOND_SNPS = (
     ("{chrom}:100000", "A", "G", 0.95, "shared_keep"),
-    ("{chrom}:200000", "C", "T", 0.50, "shared_lq08"),
+    ("{chrom}:150000", "A", "G", 0.94, "shared_swapped_alleles"),
+    ("{chrom}:200000", "C", "T", 0.50, "shared_lq_in_second_only"),
     ("{chrom}:410000", "A", "C", 0.93, "second_only_keep"),
     ("{chrom}:610000", "G", "T", 0.20, "second_only_lq03"),
 )
 
 THIRD_SNPS = (
     ("{chrom}:100000", "A", "G", 0.96, "shared_keep"),
+    ("{chrom}:150000", "G", "A", 0.94, "shared_swapped_alleles"),
     ("{chrom}:200000", "C", "T", 0.95, "shared_lq_in_second_only"),
     ("{chrom}:510000", "T", "A", 0.91, "third_only_keep"),
     ("{chrom}:710000", "A", "G", 0.99, "third_only_keep"),
@@ -66,7 +68,7 @@ PRIMARY_G2 = ("TOYSET04", "TOYSET05")
 SECOND_SAMPLES = ("DEMDAT01", "DEMDAT02", "DEMDAT03")
 THIRD_SAMPLES = ("SIMSET01", "SIMSET02")
 
-SNP_ID_RE = re.compile(r"^[0-9]+:[0-9]+(?::[ACGT]:[ACGT])?$")
+SNP_ID_RE = re.compile(r"^(?:[0-9]+|X):[0-9]+(?::[ACGT]:[ACGT])?$")
 FORBIDDEN_NAME_RE = re.compile(
     r"(\bSHARE\b|\bWHIMS\b|\bGARNET\b|\bWHI\b|dbGaP|phs[0-9]|Framingham|"
     r"UK[ _-]?Biobank|1000[ _-]?Genomes|\bGTEx\b|\bTOPMed\b|\bMESA\b|\bARIC\b)",
@@ -74,13 +76,18 @@ FORBIDDEN_NAME_RE = re.compile(
 )
 
 
-def _snp_id(template: str, chrom: int, al1: str = "", al2: str = "") -> str:
+def _chrom_offset(chrom: str) -> int:
+    return 23 if chrom == "X" else int(chrom)
+
+
+def _snp_id(template: str, chrom: str, al1: str = "", al2: str = "") -> str:
+    off = _chrom_offset(chrom)
     sid = template.format(
         chrom=chrom,
-        pos_keep=100000 + chrom,
-        pos_lq08=200000 + chrom,
-        pos_lq03=300000 + chrom,
-        pos_keep2=400000 + chrom,
+        pos_keep=100000 + off,
+        pos_lq08=200000 + off,
+        pos_lq03=300000 + off,
+        pos_keep2=400000 + off,
         al1=al1,
         al2=al2,
     )
@@ -89,16 +96,16 @@ def _snp_id(template: str, chrom: int, al1: str = "", al2: str = "") -> str:
     return sid
 
 
-# Near 0/1/2 so PLINK 1 hard-calling during combine-datasets-module.sh
-# does not turn most dummy dosages into missing genotypes.
-_HARD_CALLS = ("0.00", "1.00", "2.00")
+# Realistic continuous imputed dosages to verify PLINK 2 .pgen dosage preservation
+# (unlike PLINK 1 hard calls which turn 0.25, 0.85, 1.15, 1.85 into missing NA).
+_DOSAGES = ("0.05", "0.25", "0.85", "1.15", "1.85")
 
 
-def _dosage(sample_idx: int, snp_idx: int, chrom: int) -> str:
-    return _HARD_CALLS[(sample_idx + snp_idx + chrom) % 3]
+def _dosage(sample_idx: int, snp_idx: int, chrom: str) -> str:
+    return _DOSAGES[(sample_idx + snp_idx + _chrom_offset(chrom)) % len(_DOSAGES)]
 
 
-def _write_info(path: Path, chrom: int, snps: tuple) -> None:
+def _write_info(path: Path, chrom: str, snps: tuple) -> None:
     lines = ["SNP\tAl1\tAl2\tFreq1\tMAF\tQuality\tRsq\n"]
     for template, al1, al2, rsq, _role in snps:
         sid = _snp_id(template, chrom, al1, al2)
@@ -109,7 +116,7 @@ def _write_info(path: Path, chrom: int, snps: tuple) -> None:
     path.write_text("".join(lines))
 
 
-def _write_dose(path: Path, chrom: int, samples: tuple[str, ...], snps: tuple) -> None:
+def _write_dose(path: Path, chrom: str, samples: tuple[str, ...], snps: tuple) -> None:
     lines = []
     for s_idx, sample in enumerate(samples):
         dosages = [_dosage(s_idx, snp_idx, chrom) for snp_idx in range(len(snps))]
@@ -120,14 +127,14 @@ def _write_dose(path: Path, chrom: int, samples: tuple[str, ...], snps: tuple) -
 
 def _write_pheno_covar(out_dir: Path, prefix: str, samples: tuple[str, ...]) -> None:
     pheno = ["FID\tIID\tcase\n"]
-    covar = ["FID\tIID\tPC1\tPC2\tPC3\tAGE\trace\n"]
+    covar = ["FID\tIID\tPC1\tPC2\tPC3\tAGE\tSTUDY\n"]
     for i, sample in enumerate(samples):
         # PLINK: 1 = control, 2 = case. First sample is a case.
         case = 2 if i == 0 else 1
         pheno.append(f"{sample}\t{sample}\t{case}\n")
         covar.append(
             f"{sample}\t{sample}\t{0.01 * (i + 1):.2f}\t{0.02 * (i + 1):.2f}\t"
-            f"{0.03 * (i + 1):.2f}\t{50 + i}\t1\n"
+            f"{0.03 * (i + 1):.2f}\t{50 + i}\t{prefix}\n"
         )
     out_dir.joinpath(f"{prefix}_pheno.tsv").write_text("".join(pheno))
     out_dir.joinpath(f"{prefix}_covar.tsv").write_text("".join(covar))
@@ -138,6 +145,7 @@ def _write_dataset(
     prefix: str,
     groups: list[tuple[str, tuple[str, ...]]],
     snps: tuple,
+    chroms: tuple[str, ...] = AUTOSOMES,
 ) -> None:
     ds_dir = root / prefix
     all_samples: list[str] = []
@@ -146,7 +154,7 @@ def _write_dataset(
         gdir.mkdir(parents=True, exist_ok=True)
         all_samples.extend(samples)
         batch = "ab"[group_idx]
-        for chrom in CHROMS:
+        for chrom in chroms:
             stem = f"{prefix}chr{chrom}{PANEL_TAG}"
             _write_dose(gdir / f"{stem}.dose.{batch}", chrom, samples, snps)
             _write_info(gdir / f"{stem}.info", chrom, snps)
@@ -183,8 +191,6 @@ def main() -> None:
     out = args.out
     os.makedirs(out, exist_ok=True)
 
-    # Replace the current toy trees. Also delete leftover folders from
-    # earlier dummy drafts.
     for name in (
         PRIMARY,
         SECOND,
@@ -206,18 +212,21 @@ def main() -> None:
         PRIMARY,
         [("group_a", PRIMARY_G1), ("group_b", PRIMARY_G2)],
         PRIMARY_SNPS,
+        chroms=CHROMS_WITH_X,
     )
     _write_dataset(
         out,
         SECOND,
         [("group_a", SECOND_SAMPLES)],
         SECOND_SNPS,
+        chroms=AUTOSOMES,
     )
     _write_dataset(
         out,
         THIRD,
         [("group_a", THIRD_SAMPLES)],
         THIRD_SNPS,
+        chroms=AUTOSOMES,
     )
 
     manifest = out / "MANIFEST.txt"
@@ -226,13 +235,12 @@ def main() -> None:
             [
                 "Canary toy MaCH/minimac dosage data (TOYSET/DEMDAT/SIMSET, not real studies).",
                 "",
-                "TOYSET: 2 groups, 5 samples (TOYSET01–03 in group_a, TOYSET04–05 in group_b),",
-                "        22 chromosomes, 4 SNPs/chr (2 keep chr:pos, 1 Rsq 0.55, 1 Rsq 0.10).",
-                "        One keep SNP is chr:pos:ref:alt; none are rs IDs.",
-                "DEMDAT: 1 group, 3 samples, 22 chr, 4 SNPs/chr (2 shared with SIMSET, 2 unique).",
-                "SIMSET: 1 group, 2 samples, 22 chr, 4 SNPs/chr (2 shared with DEMDAT, 2 unique).",
+                "TOYSET: 2 groups, 5 samples (TOYSET01-03 in group_a, TOYSET04-05 in group_b),",
+                "        22 autosomes + chrX, 4 SNPs/chr (2 keep, 1 Rsq 0.55, 1 Rsq 0.10).",
+                "        Continuous imputed dosages (0.05, 0.25, 0.85, 1.15, 1.85).",
+                "DEMDAT: 1 group, 3 samples, 22 chr, 5 SNPs/chr (3 shared with SIMSET, incl. 1 swapped-allele and 1 Rsq 0.50).",
+                "SIMSET: 1 group, 2 samples, 22 chr, 5 SNPs/chr (3 shared with DEMDAT, incl. 1 swapped-allele).",
                 "",
-                "Names match convert-mac-module.sh (letter immediately after the chromosome number).",
                 f"Written under: {out}",
                 "",
             ]
