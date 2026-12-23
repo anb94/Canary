@@ -56,7 +56,7 @@ SECOND_SNPS = (
 
 THIRD_SNPS = (
     ("{chrom}:100000", "A", "G", 0.96, "shared_keep"),
-    ("{chrom}:200000", "C", "T", 0.52, "shared_lq08"),
+    ("{chrom}:200000", "C", "T", 0.95, "shared_lq_in_second_only"),
     ("{chrom}:510000", "T", "A", 0.91, "third_only_keep"),
     ("{chrom}:710000", "A", "G", 0.99, "third_only_keep"),
 )

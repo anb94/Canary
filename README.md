@@ -18,7 +18,7 @@ The Canary container comes with software essential for performing GWAS analyses 
 - PLINK 2
 - BCFtools
 - SRA Toolkit
-- GCTA 1.93.2beta (the binary is `/gcta/gcta_1.93.2beta/gcta64`)
+- GCTA 1.93.2beta (`gcta` on `PATH`, symlinked to `/gcta/gcta_1.93.2beta/gcta64`)
 - Python 3, with pandas and NumPy
 - R, with GWASTools (Bioconductor), tidyverse, and qqman
 
@@ -26,15 +26,15 @@ Users are recommended to familiarise themselves with terms of use of the above s
 
 ## System Requirements
 
-In order to use Canary you must have singularity installed on your system. To install, please follow the installation guide at <https://docs.sylabs.io/guides/latest/user-guide/quick_start.html#quick-installation-steps>.  
+In order to use Canary you must have Singularity or Apptainer (a drop-in replacement for `singularity` commands) installed on your system. To install, please follow the Singularity guide at <https://docs.sylabs.io/guides/latest/user-guide/quick_start.html#quick-installation-steps> or the Apptainer guide at <https://apptainer.org/docs/admin/main/installation.html>.
 
-Any operating system that has singularity installed can run Canary. This is because Canary utilises container technology and therefore does not need any other software installed on the system as it is installed in the container. The Canary container uses Ubuntu 20.04
+Any operating system that has Singularity/Apptainer installed can run Canary. This is because Canary utilises container technology and therefore does not need any other software installed on the system as it is installed in the container. The Canary container uses Ubuntu 20.04.
 
-A Linux machine is the most straightforward place to install Singularity and build the container.
+A Linux machine is the most straightforward place to install Singularity/Apptainer and build the container.
 
 Building the container should take approximately 30 minutes and will occupy approximately 1.2GB of space.
 
-Total time from installation of singularity, building the container and moving it to a HPC environment is approximately 1 hour, depending on upload and download speeds.
+Total time from installation of Singularity/Apptainer, building the container and moving it to an HPC environment is approximately 1 hour, depending on upload and download speeds.
 
 ## Phenotype File Preparation
 
@@ -71,15 +71,15 @@ Each script stops at the first failed command. Run any script with `-h` to print
 
 ## User Guide
 
-Canary is a Singularity container with the conversion scripts and GWAS tools inside it. To install and use it:
+Canary is a Singularity/Apptainer container with the conversion scripts and GWAS tools inside it. To install and use it:
 
-### Step 1: Install singularity
+### Step 1: Install Singularity or Apptainer
 
-In order to use Canary, you must first build it using singularity. Therefore, you must install singularity on your local machine, following the instructions provided at <https://docs.sylabs.io/guides/latest/user-guide/quick_start.html#quick-installation-steps> before attempting to build the container.
+In order to use Canary, you must first build it using Singularity or Apptainer. Install Singularity (<https://docs.sylabs.io/guides/latest/user-guide/quick_start.html#quick-installation-steps>) or Apptainer (<https://apptainer.org/docs/admin/main/installation.html>) on your local machine before attempting to build the container. If you use Apptainer, substitute `apptainer` for `singularity` in the commands below.
 
-Once singularity is installed, you can follow the user guide at <https://docs.sylabs.io/guides/latest/user-guide/index.html> for detailed instructions on how to use singularity.
+Once installed, you can follow the Singularity user guide at <https://docs.sylabs.io/guides/latest/user-guide/index.html> for detailed instructions on how to use the container.
 
-NOTE: System Administrators can consult the Admin guide for singularity at <https://sylabs.io/guides/latest/admin-guide/>.
+NOTE: System Administrators can consult the Admin guide for Singularity at <https://sylabs.io/guides/latest/admin-guide/>.
 
 ### Step 2: Download Canary github repo
 
@@ -93,7 +93,7 @@ git clone https://github.com/anb94/Canary.git
 
 ### Step 3: Build the Canary container
 
-Build the container with Singularity. This step needs permission to use `sudo`, which is often unavailable on an HPC, so build it on a local machine.
+Build the container with Singularity (or `apptainer build`). This step needs permission to use `sudo`, which is often unavailable on an HPC, so build it on a local machine.
 
 For example:
 
@@ -158,7 +158,7 @@ Example:
 ~/Canary/convert-mac-module.sh -c ~/dbgap/WHI/SHARE/consentgroup1 -c ~/dbgap/WHI/SHARE/consentgroup2 -n SHARE -o ~/dbgap/WHI/SHARE
 ```
 
-This writes `SHARE_chr1.dose` through `SHARE_chr22.dose`, then `SHARE_allchr.pdat` and `SHARE_allchr.pfam`, in `~/dbgap/WHI/SHARE`. A second run deletes those 22 dose files before concatenating again, so consent groups are not stacked twice.
+This writes `SHARE_chr1.dose` through `SHARE_chr22.dose`, then `SHARE_allchr.pdat` and `SHARE_allchr.pfam`, in `~/dbgap/WHI/SHARE`. A second run deletes those 22 dose files and resets `SHARE_qc-checklength.log` before concatenating again, so consent groups are not stacked twice.
 
 #### Module 2: Combine datasets
 
@@ -177,7 +177,7 @@ Example:
 ~/Canary/combine-datasets-module.sh -d ~/dbgap/WHI/GARNET -d ~/dbgap/WHI/WHIMS -n WHI -o ~/processed_data/dbgap/WHI
 ```
 
-The merged files are PLINK 1 `.bed`, `.bim`, and `.fam`. Import also writes a PLINK 2 `.pgen` for each dataset. Chromosome and position are corrected on the merged PLINK 1 files. The merge uses PLINK 1, which stores hard calls rather than the original dosage values.
+The corrected merged PLINK 1 files are `WHI_temp2_updated.bed`, `.bim`, and `.fam` in `-o`. Import also writes a PLINK 2 `.pgen` for each dataset, intersecting shared SNPs across the `-d` directories and excluding any SNP that failed the low-quality (`Rsq < 0.8`) filter in any of the input datasets. Chromosome and position are corrected on the merged PLINK 1 files. The merge uses PLINK 1, which stores hard calls rather than the original dosage values.
 
 #### Module 3: One dataset
 
