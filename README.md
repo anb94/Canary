@@ -1,5 +1,5 @@
 <p align="center">
-    <img src="https://github.com/anb94/Canary/blob/97247ab0bd8439e9d6f4d9ee6265c56536270bcd/canarylogo.png">
+    <img src="canarylogo.png" alt="Canary logo">
 </p>
 
 # Canary
@@ -43,7 +43,7 @@ Total time from installation of Apptainer, building the container and moving it 
 `convert-mac-module.sh` does not read the phenotype file. `correct-plinkfiles.sh` and `combine-datasets-module.sh` read the phenotype file (`.pfam` / `*_pheno.tsv`), while covariate files (`*_covar.tsv`) should be passed directly to downstream PLINK 2 analysis commands (e.g. `plink2 --glm --covar`). Prepare the phenotype and covariate files before running the import/combine scripts. An overview of the phenotype file generation process can be seen in the image below:
 
 <p align="center">
-    <img height="600"  src="https://github.com/anb94/Canary/blob/a7add4d454b231a42804b168490c99c737df4c4e/canary-images/phenotype-file.png">
+    <img height="600" src="canary-images/phenotype-file.png" alt="Phenotype file preparation overview">
 </p>
 
 Automated preparation of the phenotype file is not part of Canary. `Tutorial-for-Phenotype-File.py` is a WHI walkthrough. Copy it and edit the copy. It demonstrates key epidemiological safeguards: using baseline (enrollment) BMI/WHR rather than post-diagnosis averages, keeping post-outcome survival variables (`PAN_CAN_MONTHS_SURVIVED`, `DECEASED`) out of case-control GWAS covariates, dummy-encoding nominal `race`, writing `NA` for missing covariates, and requiring adjudicated follow-up before coding a subject as a control.
@@ -57,7 +57,7 @@ The main function of Canary is to convert mldose and mlinfo MaCH files into dosa
 An overview of the modules available can be seen in the image below:
 
 <p align="center">
-    <img height="400"  src="https://github.com/anb94/Canary/blob/34f31779fab82712abb4dd021250f79f92772856/canary-images/canary-overview.png">
+    <img width="850" src="canary-images/canary-overview.png" alt="Canary pipeline overview">
 </p>
 
 Run the scripts in this order:
