@@ -1,8 +1,8 @@
 # Toy MaCH data and Canary smoke test
 
-This directory is a small, synthetic MaCH/minimac dosage dataset plus a runner
-that exercises the conversion scripts on current `main`. It is not a substitute
-for large real filesets.
+This directory contains a small, synthetic MaCH/minimac dosage dataset plus a
+test runner and unit tests that exercise Canary's scripts and phenotype helper
+functions. It is not a substitute for large real filesets.
 
 The toy prefixes are bland demo labels: **TOYSET**, **DEMDAT**, **SIMSET**, and
 **COMBSET**. They are not the name, acronym, or nickname of a real cohort,
@@ -10,61 +10,30 @@ biobank, or dbGaP study.
 
 ## What it covers
 
-1. `convert-mac-module.sh` on **TOYSET**: two input groups, chromosomes 1–22,
-   concatenation, `.info` copy, Rsq 0.3 / 0.8 low-quality lists, the row/column
-   QC log, `dose2plink`, and `TOYSET_allchr.pdat` / `.pfam`.
-2. `correct-plinkfiles.sh` on that TOYSET output, with matching
-   `TOYSET_pheno.tsv` and `TOYSET_covar.tsv`.
-3. `combine-datasets-module.sh` on **DEMDAT** and **SIMSET**, which share some
-   SNPs and differ on others. Merged files use the prefix **COMBSET**.
-
-It does **not** build the Singularity/Apptainer image. Compile or install
-`dose2plink`, PLINK 2, and PLINK 1.9 on the host (the same sources as
-`canary-container.def`) and put them on `PATH`.
-
-## Dummy layout (after generation)
-
-| Dataset | Input groups | Samples | SNPs / chromosome |
-| --- | --- | --- | --- |
-| TOYSET | `group_a`, `group_b` | 5 (3+2) | 4 |
-| DEMDAT | `group_a` | 3 | 4 |
-| SIMSET | `group_a` | 2 | 4 |
-
-Names look like `TOYSETchr1x.dose.a` and `TOYSETchr1x.info` so a search for
-chromosome 1 cannot also match `chr10`–`chr19`. The letter `x` after the
-chromosome number is a dummy tag required by that glob; it is not an ancestry
-or study code.
-
-Every SNP ID is `chr:pos` or `chr:pos:ref:alt`. There are no rs IDs.
-`correct-plinkfiles.sh` fills chromosome and position by splitting the SNP ID
-on `:`, so these IDs are what that step expects.
-
-TOYSET SNPs on chromosome *N*:
-
-- `N:(100000+N)` — Rsq 0.95, chr:pos (kept; chr/pos correction fills numeric chr and POS)
-- `N:(200000+N)` — Rsq 0.55 (low-quality at 0.8)
-- `N:(300000+N)` — Rsq 0.10 (low-quality at 0.3 and 0.8)
-- `N:(400000+N):G:C` — Rsq 0.99, chr:pos:ref:alt (kept; correction uses the first two colon fields)
-
-Each `.dose` line is `FID->IID MLDOSE <dosages>`. Dosages are 0, 1, or 2 so
-the PLINK 1 merge in `combine-datasets-module.sh` is not dominated by missing
-hard calls. `.info` is MaCH mlinfo with Rsq in column 7. Phenotype/covariate
-files are not produced by convert-mac; the generator writes `PREFIX_pheno.tsv`
-and `PREFIX_covar.tsv` beside each dataset’s input folder, and the runner
-copies them in after conversion.
+1. `convert-mac-module.sh` on **TOYSET**:
+   - Two consent groups (`group_a`, `group_b`), autosomes 1–22 plus optional chrX (`-x`).
+   - Cross-consent-group `.info` marker/allele consistency validation (and failure on mismatch).
+   - Worst-case `Rsq` filtering across all consent groups (default `-r 0.8` and custom `-r 0.3`).
+   - Hard-fail `.dose`/`.info` dimension QC.
+   - `dose2plink` conversion and real `TOYSET_allchr.map` generation.
+2. `correct-plinkfiles.sh` and `single-dataset-correct-plinkfiles.sh` on **TOYSET**:
+   - Dosage-preserving PLINK 2 `.pgen/.pvar/.psam` output with native `CHROM`/`POS` and continuous `0..2` dosages (`0.05`, `0.25`, `0.85`, `1.15`, `1.85`) preserved with zero `NA`s.
+   - Optional `-b` PLINK 1 hard-call export.
+3. `combine-datasets-module.sh` on **DEMDAT** and **SIMSET** (merged as **COMBSET**):
+   - Dosage-preserving merge via `plink2 --pmerge-list`.
+   - Automatic alignment of swapped-allele shared variants (`1:150000` is `A/G` in `DEMDAT` and `G/A` in `SIMSET`).
+   - Cross-dataset low-quality SNP exclusion (`1:200000` fails `Rsq < 0.8` in `DEMDAT` only and is excluded from both).
+   - Isolation from leftover `*_snp-set.tsv` files in `-o` and rejection of duplicate sample IDs across datasets.
+4. `test_phenotype_helpers.py`:
+   - Unit tests for `Tutorial-for-Phenotype-File.py` (baseline BMI/WHR selection, multi-row form aggregation, control follow-up requirement, integer `sex`/`case`, exclusion of post-outcome colliders from GWAS covariates, dummy-encoded `race`, and `NA` missing coding).
 
 ## Commands
 
-```bash
-# Once: gawk, gcc, zlib headers, then:
-curl -O https://raw.githubusercontent.com/anb94/plink-ng/master/1.9/dose2plink.c
-gcc dose2plink.c -lz -O2 -o dose2plink
-# plus PLINK 1.9 and PLINK 2 from the URLs in canary-container.def
+Run inside the Canary Singularity/Apptainer container (or on a host with `gawk`, `dose2plink`, `plink2`, and `python3` + `pandas`):
 
-python3 testdata/generate_dummy_mach.py
-bash testdata/run_smoke_test.sh
+```bash
+apptainer exec Canary.sif bash testdata/run_smoke_test.sh
 ```
 
 Generated input lives in `testdata/dummy-mach/`. Script output and the text
-report live in `testdata/work/` (gitignored). Re-run the generator or the
-smoke test at any time; both replace those trees.
+report live in `testdata/work/` (gitignored).

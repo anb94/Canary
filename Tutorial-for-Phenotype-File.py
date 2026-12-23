@@ -1,126 +1,37 @@
-import pandas as pd
-import numpy as np
 import os
+import numpy as np
+import pandas as pd
+
 pd.set_option('display.max_columns', 120)
 
 
 ##################################################
-
-# WHI walkthrough for the phenotype and covariate files read by the import scripts.
-# Copy this file and edit the copy. Replace the paths and dbGaP filenames with your own.
+# WHI walkthrough for the phenotype, covariate, and .pfam files used by Canary.
+# Copy this file and edit the paths and dbGaP filenames in main() for your study.
 #
 # For a convert prefix and directory named GARNET, this writes:
-#   GARNET_pheno.tsv, GARNET_covar.tsv, and GARNET_allchr.pfam
-# The same pattern is used for WHIMS. PLINK codes are 1 = control, 2 = case, -9 = missing.
+#   GARNET_pheno.tsv    (FID, IID, case; PLINK codes: 1 = control, 2 = case, -9 = missing)
+#   GARNET_covar.tsv    (case-control GWAS covariates, NA for missing, no post-outcome colliders)
+#   GARNET_survival.tsv (optional case-only survival fields, kept separate from GWAS covariates)
+#   GARNET_allchr.pfam  (updated with integer sex and case)
+#
+# Important epidemiological / GWAS notes:
+# 1. Never adjust a case-control GWAS for post-diagnosis outcomes (such as survival
+#    time or death status): doing so causes collider bias and drops all controls.
+# 2. Use baseline (enrollment) BMI and WHR rather than averaging across all visits,
+#    because pancreatic cancer causes severe post-diagnosis weight loss (cachexia).
+# 3. For baseline comorbidities (diabetes, pancreatitis), ensure you use pre-diagnosis
+#    / baseline records only (new-onset diabetes can be an early cancer symptom).
+# 4. Nominal categorical race codes (1..8) must be dummy-encoded (or analyses stratified
+#    by genetic ancestry) rather than entered as a single linear numeric covariate.
+# 5. For merged cohorts, recompute 10-20 PCs on the merged QC'd genotypes with
+#    `plink2 --pca` and adjust for sub-study/array (`STUDY`) rather than relying only
+#    on 3 pre-computed sub-study PCs.
+##################################################
 
-
-# Load in the necessary files which will be used for building the phenotype dataset #
-
-
-# We will load in the files which contain the phenotype data we want to include in the analysis.
-
-# First, we will define the directories which contain the phenotype files as c1_pheno_data_dir and c2_pheno_data_dir, where the 'c' in c1 and c2 represents consent group.
-# Therefore, you can add additional lines if there is more than 2 consent groups (or delete the second consent group) depending on your study.
-
-c1_pheno_data_dir = "/usr/path/to/files/consentgroup1"
-c2_pheno_data_dir = "/usr/path/to/files/consentgroup2"
-
-
-# Each pair of files is one consent group. The columns used below are:
-# form 2: age, race, diabetes
-# form 30: pancreatitis
-# form 41: Spanish and Black ancestry indicators
-# form 80: BMI and waist-hip ratio
-# outc_ct_os: days to pancreatic-cancer diagnosis, death, and end of follow-up
-# outc_cancer: pancreatic-cancer cases and tumour fields
-
-
-c1_form2 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht000998.v6.p3.c1.f2_rel1.HMB-IRB.txt"), sep="\t", comment="#")
-c2_form2 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht000998.v6.p3.c2.f2_rel1.HMB-IRB-NPU.txt"), sep="\t", comment="#")
-form2 = pd.concat([c1_form2, c2_form2], axis=0,  ignore_index=True)
-
-
-c1_form30 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht000999.v6.p3.c1.f30_rel2.HMB-IRB.txt"),sep="\t", comment="#")
-c2_form30 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht000999.v6.p3.c2.f30_rel2.HMB-IRB-NPU.txt"), sep="\t", comment="#")
-form30 = pd.concat([c1_form30, c2_form30], axis=0,  ignore_index=True)
-
-
-c1_form41 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht001009.v6.p3.c1.f41_rel1.HMB-IRB.txt"), sep="\t", comment="#")
-c2_form41 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht001009.v6.p3.c2.f41_rel1.HMB-IRB-NPU.txt"), sep="\t", comment="#")
-form41 = pd.concat([c1_form41, c2_form41], axis=0,  ignore_index=True)
-
-
-c1_form80 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht001019.v6.p3.c1.f80_rel1.HMB-IRB.txt"), sep="\t",comment="#")
-c2_form80 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht001019.v6.p3.c2.f80_rel1.HMB-IRB-NPU.txt"), sep="\t",comment="#")
-form80 = pd.concat([c1_form80, c2_form80], axis=0,  ignore_index=True)
-
-
-c1_outc_ct_os = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht003407.v3.p3.c1.outc_ct_os_rel4.HMB-IRB.txt"), sep="\t", comment="#")
-c2_outc_ct_os = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht003407.v3.p3.c2.outc_ct_os_rel4.HMB-IRB-NPU.txt"), sep="\t", comment="#")
-outc_ct_os = pd.concat([c1_outc_ct_os, c2_outc_ct_os], axis=0,  ignore_index=True)
-
-
-c1_outc_cancer_rel4 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht003404.v3.p3.c1.outc_cancer_rel4.HMB-IRB.txt"), sep="\t", comment="#")
-c2_outc_cancer_rel4 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht003404.v3.p3.c2.outc_cancer_rel4.HMB-IRB-NPU.txt"), sep="\t", comment="#")
-outc_cancer_rel4 = pd.concat([c1_outc_cancer_rel4, c2_outc_cancer_rel4], axis=0,  ignore_index=True)
-
-
-
-
-
-# These files are not part of the phenotype data that you are interested in per se, but are important for extracting the samples which only are present in the study you are investigating (i.e. the harmonized and imputed data)
-
-
-WHI_Sample = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht001032.v8.p3.WHI_Sample.MULTI.txt"), sep="\t", comment="#")
-WHI_Subject = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht000982.v8.p3.WHI_Subject.MULTI.txt"), sep="\t", comment="#")
-
-
-
-
-
-# Loading the phenotype file for genotype data #
-
-# The next set of files we will use contain information about the biological sample that was taken for conducting the genotyping and are stored within the phenotype subdirectory of the genotype directory.
-# We will use these files to extract the biological samples which are from the study we are interested in (i.e. SHARE or WHIMS)
-
-c1_genopheno_data_dir = "/usr/path/to/files/WHI/746/c1/PhenotypeFiles"
-c2_genopheno_data_dir = "/usr/path/to/files/WHI/746/c2/PhenotypeFiles"
-
-c1_746_pheno = pd.read_csv(os.path.join(c1_genopheno_data_dir, "phs000746.v2.pht004719.v1.p3.c1.WHI_Imputation_Sample_Attributes.HMB-IRB.txt"), sep="\t", comment="#")
-c2_746_pheno = pd.read_csv(os.path.join(c2_genopheno_data_dir, "phs000746.v2.pht004719.v1.p3.c2.WHI_Imputation_Sample_Attributes.HMB-IRB-NPU.txt"), sep="\t", comment="#")
-phenogeno = pd.concat([c1_746_pheno, c2_746_pheno], axis=0,  ignore_index=True)
-
-
-
-
-
-
-# Loading the samples in the genotype dataset #
-
-# Directory written by convert-mac-module.sh. The folder name is the prefix, so GARNET contains GARNET_allchr.tsv.
-
-GARNET_genodir= "/usr/path/to/files/GARNET"
-WHIMS_genodir= "/usr/path/to/files/WHIMS"
-
-
-
-GARNET_geno_samples = pd.read_csv(os.path.join(GARNET_genodir, "GARNET_allchr.tsv"), sep="\t", comment="#", names=["FID", "IID", "In-Fam-ID-Dad", "In-Fam-ID-Mum", "SEX", "Pheno"])
-WHIMS_geno_samples = pd.read_csv(os.path.join(WHIMS_genodir, "WHIMS_allchr.tsv"), sep="\t", comment="#", names=["FID", "IID", "In-Fam-ID-Dad", "In-Fam-ID-Mum", "SEX", "Pheno"])
-
-
-# Keep the imputation study (phs000746) and attach its subject id to each genotype sample.
-WHI_Sample_filt_746 = WHI_Sample[WHI_Sample.STUDY.str.match('phs000746', na=False)]
-
-GARNET_dataset_temp1= pd.merge(left=GARNET_geno_samples, right=WHI_Sample_filt_746[['SAMPLE_ID', 'dbGaP_Subject_ID']], how='left', left_on='FID', right_on='SAMPLE_ID')
-WHIMS_dataset_temp1= pd.merge(left=WHIMS_geno_samples, right=WHI_Sample_filt_746[['SAMPLE_ID', 'dbGaP_Subject_ID']], how='left', left_on='FID', right_on='SAMPLE_ID')
-
-
-
-
-
-# Keep one row per sample. A missing SAMPLE_ID is not a duplicate of another missing SAMPLE_ID.
 
 def drop_duplicate_samples(samples):
+    """Keep one row per known SAMPLE_ID; preserve unmatched (NaN) rows."""
     known = samples['SAMPLE_ID'].notna()
     return pd.concat(
         [
@@ -130,208 +41,238 @@ def drop_duplicate_samples(samples):
         ignore_index=True,
     )
 
-GARNET_dataset_temp1 = drop_duplicate_samples(GARNET_dataset_temp1)
-WHIMS_dataset_temp1 = drop_duplicate_samples(WHIMS_dataset_temp1)
-WHI_Sample_filt_746 = drop_duplicate_samples(WHI_Sample_filt_746)
 
-#######
+def extract_baseline_anthropometrics(form80):
+    """Select baseline (earliest visit) BMI and WHR per subject to avoid post-diagnosis cachexia bias."""
+    df = form80.copy()
+    if 'F80DAYS' in df.columns:
+        df = df.sort_values(['dbGaP_Subject_ID', 'F80DAYS'], na_position='last')
+    baseline = df.drop_duplicates(subset=['dbGaP_Subject_ID'], keep='first')
+    return baseline[['dbGaP_Subject_ID', 'BMIX', 'WHRX']].rename(
+        columns={'BMIX': 'BASELINE_BMI', 'WHRX': 'BASELINE_WHR'}
+    )
+
+
+def build_phenotype_table(form2, form30, form41, form80, outc_ct_os, outc_cancer_rel4):
+    """Aggregate each WHI form to one row per subject before joining into my_pheno_file."""
+    # Form 2 (enrollment baseline): age, race, baseline diabetes
+    f2 = form2[['dbGaP_Subject_ID', 'AGE', 'RACE', 'DIAB']].drop_duplicates(
+        subset=['dbGaP_Subject_ID'], keep='first'
+    )
+
+    # Multi-row forms: aggregate per subject BEFORE merging so later visits aren't dropped arbitrarily.
+    f41 = form41.groupby('dbGaP_Subject_ID', as_index=False)[['SPANISH', 'BLACK']].max()
+    f30 = form30.groupby('dbGaP_Subject_ID', as_index=False)[['PANCREAT']].max()
+
+    # Adjudicated outcome follow-up (keep latest follow-up record per subject)
+    ct_os = outc_ct_os[
+        ['dbGaP_Subject_ID', 'PANCREASDY', 'DEATH', 'DEATHDY', 'ENDWHIDY', 'ENDFOLLOWDY']
+    ].copy()
+    if 'ENDFOLLOWDY' in ct_os.columns:
+        ct_os = ct_os.sort_values(['dbGaP_Subject_ID', 'ENDFOLLOWDY'], na_position='first')
+    ct_os = ct_os.drop_duplicates(subset=['dbGaP_Subject_ID'], keep='last')
+    ct_os['has_followup'] = True
+
+    # PANCREAS == 1 is a pancreatic-cancer case. PLINK stores a case as 2.
+    pancan_occ = outc_cancer_rel4[outc_cancer_rel4['PANCREAS'] == 1.0].copy()
+    pancan_occ['case'] = 2
+    pancan_occ = pancan_occ.drop_duplicates(subset=['dbGaP_Subject_ID'], keep='first')
+
+    # Baseline BMI and WHR (pre-diagnosis enrollment visit, not all-visit mean)
+    f80_base = extract_baseline_anthropometrics(form80)
+
+    my_pheno = f2.copy()
+    my_pheno = pd.merge(my_pheno, f41, how='left', on='dbGaP_Subject_ID')
+    my_pheno = pd.merge(my_pheno, f30, how='left', on='dbGaP_Subject_ID')
+    my_pheno = pd.merge(my_pheno, ct_os, how='left', on='dbGaP_Subject_ID')
+    my_pheno = pd.merge(
+        my_pheno,
+        pancan_occ[
+            [
+                'dbGaP_Subject_ID', 'PANCREAS', 'ICDCODE', 'BEHAVIOR', 'DIAGSTAT',
+                'LATERAL', 'MRPHHISTB', 'GRADING', 'SIZE', 'STAGE', 'case',
+            ]
+        ],
+        how='left',
+        on='dbGaP_Subject_ID',
+    )
+    my_pheno = pd.merge(my_pheno, f80_base, how='left', on='dbGaP_Subject_ID')
+    my_pheno['has_followup'] = my_pheno['has_followup'].fillna(False)
+
+    # WHI participants are women, so sex is 2 for every matched subject.
+    # PLINK codes sex as 1 = male, 2 = female, 0 = unknown.
+    my_pheno['sex'] = 2
+
+    my_pheno = my_pheno.rename(
+        columns={
+            'RACE': 'race',
+            'DIAB': 'HISTORY_DIABETES',
+            'SPANISH': 'SPANISH_RACE',
+            'PANCREAT': 'PANCREATITIS',
+            'PANCREASDY': 'AGE_DIAGNOSED',
+            'DEATH': 'DECEASED',
+            'DEATHDY': 'AGE_DEATH',
+            'ENDFOLLOWDY': 'AGE_END_FOLLOW',
+            'PANCREAS': 'PAN_CAN',
+            'ICDCODE': 'PAN_CAN_LOCATION',
+            'BEHAVIOR': 'TUMOUR_BEHAVIOUR',
+            'DIAGSTAT': 'DIAGNOSIS_STATUS',
+            'LATERAL': 'LATERALITY',
+            'MRPHHISTB': 'TUMOUR_MORPHOLOGY',
+            'GRADING': 'TUMOUR_GRADE',
+            'SIZE': 'TUMOUR_SIZE',
+            'STAGE': 'TUMOUR_STAGE',
+        }
+    )
+
+    # Outcome files store days since enrollment; convert days to years (365.25 days/year).
+    my_pheno['AGE_DIAGNOSED'] = my_pheno['AGE'] + (my_pheno['AGE_DIAGNOSED'] / 365.25)
+    my_pheno['AGE_DEATH'] = my_pheno['AGE'] + (my_pheno['AGE_DEATH'] / 365.25)
+    my_pheno['PAN_CAN_MONTHS_SURVIVED'] = (my_pheno['AGE_DEATH'] - my_pheno['AGE_DIAGNOSED']) * 12.0
+    my_pheno['AGE_END_FOLLOW'] = my_pheno['AGE'] + (my_pheno['AGE_END_FOLLOW'] / 365.25)
+
+    return my_pheno
 
 
-# Create a new dataframe which contains the phenotype data relevant to the GWAS. First, an empty df is created and db_GaP_Subject_ID is added using form 2, as it contains basic information about the patients,
-# without which we cannot control for key confounders - hence this information is essential:
-
-
-# PANCREAS == 1 is a pancreatic-cancer case. PLINK stores a case as 2.
-# Assigning drop_duplicates is required. Calling it without assignment leaves the duplicate rows in place.
-pancan_occ = outc_cancer_rel4[outc_cancer_rel4['PANCREAS'] == 1.0].copy()
-pancan_occ.reset_index(inplace=True,drop=True)
-pancan_occ['case'] = 2
-
-pancan_occ = pancan_occ.drop_duplicates(subset=['dbGaP_Subject_ID'])
-
-
-
-form80_BMI=form80.groupby(by='dbGaP_Subject_ID')['BMIX'].mean()
-form80_BMI=pd.DataFrame(form80_BMI)
-form80_BMI.reset_index(inplace=True)
-
-form80_WHRX=form80.groupby(by='dbGaP_Subject_ID')['WHRX'].mean()
-form80_WHRX=pd.DataFrame(form80_WHRX)
-form80_WHRX.reset_index(inplace=True)
-
-
-# The phenotype table starts from form 2, so a subject who is absent from form 2 is not added by the later merges.
-
-subject_ID = pd.DataFrame()
-subject_ID['dbGaP_Subject_ID'] = form2['dbGaP_Subject_ID'].copy()
-
-
-
-
-# - Merge the necessary columns to the above dfs:
-
-# Extract and merge the columns needed for my phenotype file
-
-my_pheno_file = pd.DataFrame()
-my_pheno_file['dbGaP_Subject_ID'] = subject_ID['dbGaP_Subject_ID']
-
-my_pheno_file = pd.merge(left=my_pheno_file, right=form2[['dbGaP_Subject_ID', 'AGE', 'RACE', 'DIAB']], how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-my_pheno_file = pd.merge(left=my_pheno_file, right=form41[['dbGaP_Subject_ID','SPANISH', 'BLACK']], how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-my_pheno_file = pd.merge(left=my_pheno_file, right=form30[['dbGaP_Subject_ID', 'PANCREAT']], how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-
-
-my_pheno_file = pd.merge(left=my_pheno_file, right=outc_ct_os[['dbGaP_Subject_ID', 'PANCREASDY', 'DEATH','DEATHDY', 'ENDWHIDY', 'ENDFOLLOWDY']], how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-
-
-my_pheno_file = pd.merge(left=my_pheno_file, right=pancan_occ[['dbGaP_Subject_ID', 'PANCREAS', 'ICDCODE', 'BEHAVIOR', 'DIAGSTAT', 'LATERAL', 'MRPHHISTB', 'GRADING', 'SIZE', 'STAGE', 'case']], how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-
-
-my_pheno_file = pd.merge(left=my_pheno_file, right=form80_BMI, how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-my_pheno_file = pd.merge(left=my_pheno_file, right=form80_WHRX[['dbGaP_Subject_ID', 'WHRX']], how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-
-
-# In an interactive session, my_pheno_file[my_pheno_file['case'] == 2] shows the cases.
-# Running this file does not print that selection.
-
-my_pheno_file = my_pheno_file.drop_duplicates(subset=['dbGaP_Subject_ID'])
-
-
-
-
-###############################################################################################################################################################################
-
-# WHI participants are women, so sex is 2 for every subject.
-# PLINK codes sex as 1 = male, 2 = female, and 0 or missing when unknown.
-# For a study that records sex, assign the column. Do not uncomment the old
-# row-wide assignments: my_pheno_file[my_pheno_file['sex'] == 'F'] = 2 replaces the whole row.
-
-my_pheno_file['sex'] = 2
-
-
-
-###################################################################################################################################################################################################
-
-
-
-# Clean and transform the datasets
-## Rename the columns
-
-my_pheno_file = my_pheno_file.rename(columns={"RACE": "race", "DIAB": "HISTORY_DIABETES", "SPANISH": "SPANISH_RACE", "PANCREAT": "PANCREATITIS", "PANCREASDY": "AGE_DIAGNOSED", "DEATH": "DECEASED", "DEATHDY": "AGE_DEATH", "ENDFOLLOWDY": "AGE_END_FOLLOW", "PANCREAS": "PAN_CAN","ICDCODE": "PAN_CAN_LOCATION","BEHAVIOR": "TUMOUR_BEHAVIOUR", "DIAGSTAT": "DIAGNOSIS_STATUS", "LATERAL": "LATERALITY", "MRPHHISTB": "TUMOUR_MORPHOLOGY", "GRADING": "TUMOUR_GRADE", "SIZE": "TUMOUR_SIZE", "STAGE": "TUMOUR_STAGE", "BMIX": "MEAN_BMI", "WHRX": "MEAN_WHR"})
-
-
-
-# The outcome files store days since enrollment. Add those days, converted to years, to age at enrollment.
-
-##  Convert days from enrollment to diagnosis into age at diagnosis
-
-
-my_pheno_file.AGE_DIAGNOSED = my_pheno_file.AGE + (my_pheno_file.AGE_DIAGNOSED / 365)
-
-##Convert days till death to age of death in years
-
-my_pheno_file.AGE_DEATH = my_pheno_file.AGE + (my_pheno_file.AGE_DEATH / 365)
-
-
-## Calculate number of months survived with pancreatic cancer
-
-my_pheno_file['PAN_CAN_MONTHS_SURVIVED'] = (my_pheno_file.AGE_DEATH - my_pheno_file.AGE_DIAGNOSED) * 12
-
-
-## Convert the number of days till end follow up to their age at end of follow up
-
-my_pheno_file.AGE_END_FOLLOW = my_pheno_file.AGE + (my_pheno_file.AGE_END_FOLLOW / 365)
-
-
-
-
-
-
-GARNET_dataset_temp2 = pd.merge(left=GARNET_dataset_temp1, right=my_pheno_file, how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-WHIMS_dataset_temp2 = pd.merge(left=WHIMS_dataset_temp1, right=my_pheno_file, how='left', left_on='dbGaP_Subject_ID', right_on='dbGaP_Subject_ID')
-
-
-
-# In an interactive session, dataset[dataset['case'] == 2] shows the matched cases.
-# Running this file does not print that selection.
-
-
-
-# A subject with no pancreatic-cancer record is a control (1).
-# A genotype sample that did not match a subject stays missing (case = -9, sex = 0)
-# and both columns are cast to int so PLINK 2 parses .pfam without floats or empty fields.
 def controls_for_matched_subjects(dataset):
+    """Build .pfam columns with integer sex and case.
+
+    A matched subject with adjudicated follow-up (has_followup == True) and no
+    pancreatic-cancer record is a control (1). Unmatched genotype samples or
+    subjects without outcome follow-up stay missing (case = -9; unmatched sex = 0).
+    """
     phenotype = dataset[['FID', 'IID', 'In-Fam-ID-Dad', 'In-Fam-ID-Mum', 'sex', 'case']].copy()
-    matched = dataset['dbGaP_Subject_ID'].notna()
-    phenotype.loc[matched, 'case'] = phenotype.loc[matched, 'case'].fillna(1)
+    has_followup = (
+        dataset['has_followup'].fillna(False).astype(bool)
+        if 'has_followup' in dataset.columns
+        else dataset['dbGaP_Subject_ID'].notna()
+    )
+    eligible_control = dataset['dbGaP_Subject_ID'].notna() & has_followup
+    phenotype.loc[eligible_control, 'case'] = phenotype.loc[eligible_control, 'case'].fillna(1)
     phenotype['case'] = phenotype['case'].fillna(-9).astype(int)
     phenotype['sex'] = phenotype['sex'].fillna(0).astype(int)
     return phenotype
 
-GARNET_dataset_pfam = controls_for_matched_subjects(GARNET_dataset_temp2)
-WHIMS_dataset_pfam = controls_for_matched_subjects(WHIMS_dataset_temp2)
+
+def build_covariate_table(dataset, phenogeno, study_name=None):
+    """Build case-control GWAS covariate table safe for PLINK 2 (--covar).
+
+    - Excludes post-outcome / collider variables (PAN_CAN_MONTHS_SURVIVED, DECEASED).
+    - Dummy-encodes nominal categorical `race` (preserving NA when race is missing).
+    - Adds optional STUDY column for multi-study batch adjustment.
+    - Leaves missing values as NaN so callers write `NA` (not `-9`) for PLINK 2.
+    """
+    base_cols = ['FID', 'IID', 'AGE', 'race', 'HISTORY_DIABETES', 'BASELINE_BMI', 'BASELINE_WHR', 'PANCREATITIS']
+    covar = dataset[base_cols].copy()
+
+    phenogeno_pcs = phenogeno[['SAMPLE_ID', 'PC1', 'PC2', 'PC3']].drop_duplicates(subset=['SAMPLE_ID'])
+    covar = pd.merge(covar, phenogeno_pcs, how='left', left_on='IID', right_on='SAMPLE_ID').drop(columns=['SAMPLE_ID'])
+
+    # Dummy-encode nominal categorical `race` instead of treating category codes 1..8 as linear.
+    race_missing = covar['race'].isna()
+    race_dummies = pd.get_dummies(covar['race'].dropna().astype(int), prefix='race', drop_first=True, dtype=float)
+    race_dummies = race_dummies.reindex(covar.index)
+    race_dummies.loc[~race_missing] = race_dummies.loc[~race_missing].fillna(0.0)
+    covar = pd.concat([covar.drop(columns=['race']), race_dummies], axis=1)
+
+    ordered = ['FID', 'IID', 'PC1', 'PC2', 'PC3', 'AGE']
+    if study_name is not None:
+        covar['STUDY'] = study_name
+        ordered.append('STUDY')
+    ordered += list(race_dummies.columns) + ['HISTORY_DIABETES', 'BASELINE_BMI', 'BASELINE_WHR', 'PANCREATITIS']
+    return covar[ordered]
 
 
-
-GARNET_dataset_pheno=GARNET_dataset_pfam[['FID', 'IID', 'case']].copy()
-WHIMS_dataset_pheno=WHIMS_dataset_pfam[['FID', 'IID', 'case']].copy()
-
-
-
-
-## Generate Covariate File ##
-
-# Make a covariate file by extracting the required variables.
-# Copy covariates to the covariate file so that any changes to this dataframe will not affect the original dataframe
-
-GARNET_dataset_covar_temp1 = GARNET_dataset_temp2[['FID', 'IID', 'AGE', 'race', 'HISTORY_DIABETES', 'MEAN_BMI', 'MEAN_WHR', 'PANCREATITIS', 'PAN_CAN_MONTHS_SURVIVED', 'DECEASED']].copy()
-WHIMS_dataset_covar_temp1 = WHIMS_dataset_temp2[['FID', 'IID','AGE', 'race', 'HISTORY_DIABETES', 'MEAN_BMI', 'MEAN_WHR', 'PANCREATITIS', 'PAN_CAN_MONTHS_SURVIVED', 'DECEASED']].copy()
-
-# Make another temp dataset which has the principal components
-phenogeno_pcs = phenogeno[['SAMPLE_ID', 'PC1', 'PC2', 'PC3']].drop_duplicates(subset=['SAMPLE_ID'])
-
-GARNET_dataset_covar_temp2 = pd.merge(left=GARNET_dataset_covar_temp1, right=phenogeno_pcs, how='left', left_on='IID', right_on='SAMPLE_ID')
-WHIMS_dataset_covar_temp2 = pd.merge(left=WHIMS_dataset_covar_temp1, right=phenogeno_pcs, how='left', left_on='IID', right_on='SAMPLE_ID')
+def build_survival_table(dataset):
+    """Separate case-only survival table (never pass these columns as case-control GWAS covariates)."""
+    cols = [
+        'FID', 'IID', 'case', 'AGE', 'AGE_DIAGNOSED', 'AGE_DEATH',
+        'AGE_END_FOLLOW', 'DECEASED', 'PAN_CAN_MONTHS_SURVIVED',
+    ]
+    available = [c for c in cols if c in dataset.columns]
+    return dataset.loc[dataset['case'] == 2, available].copy()
 
 
-# Make the final covariate file with the columns in the order required by PLINK
+def main():
+    # Define directories containing consent-group phenotype files
+    c1_pheno_data_dir = "/usr/path/to/files/consentgroup1"
+    c2_pheno_data_dir = "/usr/path/to/files/consentgroup2"
 
-GARNET_dataset_covar = GARNET_dataset_covar_temp2[['FID', 'IID', 'PC1', 'PC2', 'PC3', 'AGE', 'race', 'HISTORY_DIABETES', 'MEAN_BMI', 'MEAN_WHR', 'PANCREATITIS', 'PAN_CAN_MONTHS_SURVIVED', 'DECEASED']]
-WHIMS_dataset_covar = WHIMS_dataset_covar_temp2[['FID', 'IID', 'PC1', 'PC2', 'PC3', 'AGE', 'race', 'HISTORY_DIABETES', 'MEAN_BMI', 'MEAN_WHR', 'PANCREATITIS', 'PAN_CAN_MONTHS_SURVIVED', 'DECEASED']]
+    c1_form2 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht000998.v6.p3.c1.f2_rel1.HMB-IRB.txt"), sep="\t", comment="#")
+    c2_form2 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht000998.v6.p3.c2.f2_rel1.HMB-IRB-NPU.txt"), sep="\t", comment="#")
+    form2 = pd.concat([c1_form2, c2_form2], axis=0, ignore_index=True)
+
+    c1_form30 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht000999.v6.p3.c1.f30_rel2.HMB-IRB.txt"), sep="\t", comment="#")
+    c2_form30 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht000999.v6.p3.c2.f30_rel2.HMB-IRB-NPU.txt"), sep="\t", comment="#")
+    form30 = pd.concat([c1_form30, c2_form30], axis=0, ignore_index=True)
+
+    c1_form41 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht001009.v6.p3.c1.f41_rel1.HMB-IRB.txt"), sep="\t", comment="#")
+    c2_form41 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht001009.v6.p3.c2.f41_rel1.HMB-IRB-NPU.txt"), sep="\t", comment="#")
+    form41 = pd.concat([c1_form41, c2_form41], axis=0, ignore_index=True)
+
+    c1_form80 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht001019.v6.p3.c1.f80_rel1.HMB-IRB.txt"), sep="\t", comment="#")
+    c2_form80 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht001019.v6.p3.c2.f80_rel1.HMB-IRB-NPU.txt"), sep="\t", comment="#")
+    form80 = pd.concat([c1_form80, c2_form80], axis=0, ignore_index=True)
+
+    c1_outc_ct_os = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht003407.v3.p3.c1.outc_ct_os_rel4.HMB-IRB.txt"), sep="\t", comment="#")
+    c2_outc_ct_os = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht003407.v3.p3.c2.outc_ct_os_rel4.HMB-IRB-NPU.txt"), sep="\t", comment="#")
+    outc_ct_os = pd.concat([c1_outc_ct_os, c2_outc_ct_os], axis=0, ignore_index=True)
+
+    c1_outc_cancer_rel4 = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht003404.v3.p3.c1.outc_cancer_rel4.HMB-IRB.txt"), sep="\t", comment="#")
+    c2_outc_cancer_rel4 = pd.read_csv(os.path.join(c2_pheno_data_dir, "phs000200.v11.pht003404.v3.p3.c2.outc_cancer_rel4.HMB-IRB-NPU.txt"), sep="\t", comment="#")
+    outc_cancer_rel4 = pd.concat([c1_outc_cancer_rel4, c2_outc_cancer_rel4], axis=0, ignore_index=True)
+
+    # Sample-to-subject link files
+    WHI_Sample = pd.read_csv(os.path.join(c1_pheno_data_dir, "phs000200.v11.pht001032.v8.p3.WHI_Sample.MULTI.txt"), sep="\t", comment="#")
+
+    # Genotype sample attributes (contains pre-computed sub-study PC1-PC3)
+    c1_genopheno_data_dir = "/usr/path/to/files/WHI/746/c1/PhenotypeFiles"
+    c2_genopheno_data_dir = "/usr/path/to/files/WHI/746/c2/PhenotypeFiles"
+
+    c1_746_pheno = pd.read_csv(os.path.join(c1_genopheno_data_dir, "phs000746.v2.pht004719.v1.p3.c1.WHI_Imputation_Sample_Attributes.HMB-IRB.txt"), sep="\t", comment="#")
+    c2_746_pheno = pd.read_csv(os.path.join(c2_genopheno_data_dir, "phs000746.v2.pht004719.v1.p3.c2.WHI_Imputation_Sample_Attributes.HMB-IRB-NPU.txt"), sep="\t", comment="#")
+    phenogeno = pd.concat([c1_746_pheno, c2_746_pheno], axis=0, ignore_index=True)
+
+    # Directories written by convert-mac-module.sh (folder name == prefix)
+    study_dirs = {
+        "GARNET": "/usr/path/to/files/GARNET",
+        "WHIMS": "/usr/path/to/files/WHIMS",
+    }
+
+    WHI_Sample_filt_746 = drop_duplicate_samples(
+        WHI_Sample[WHI_Sample.STUDY.str.match('phs000746', na=False)]
+    )
+    my_pheno_file = build_phenotype_table(form2, form30, form41, form80, outc_ct_os, outc_cancer_rel4)
+
+    for study, geno_dir in study_dirs.items():
+        geno_samples = pd.read_csv(
+            os.path.join(geno_dir, f"{study}_allchr.tsv"),
+            sep="\t",
+            comment="#",
+            names=["FID", "IID", "In-Fam-ID-Dad", "In-Fam-ID-Mum", "SEX", "Pheno"],
+        )
+        merged = pd.merge(
+            geno_samples,
+            WHI_Sample_filt_746[['SAMPLE_ID', 'dbGaP_Subject_ID']],
+            how='left',
+            left_on='FID',
+            right_on='SAMPLE_ID',
+        )
+        merged = drop_duplicate_samples(merged)
+        merged = pd.merge(merged, my_pheno_file, how='left', on='dbGaP_Subject_ID')
+
+        pfam = controls_for_matched_subjects(merged)
+        pheno = pfam[['FID', 'IID', 'case']].copy()
+        covar = build_covariate_table(merged, phenogeno, study_name=study)
+        survival = build_survival_table(merged)
+
+        # Write outputs into the convert-mac-module.sh directory.
+        # Use na_rep='NA' for covariates so PLINK 2 does not hit -9 range conflicts.
+        pheno.to_csv(os.path.join(geno_dir, f"{study}_pheno.tsv"), sep='\t', index=False)
+        covar.to_csv(os.path.join(geno_dir, f"{study}_covar.tsv"), sep='\t', index=False, na_rep='NA')
+        survival.to_csv(os.path.join(geno_dir, f"{study}_survival.tsv"), sep='\t', index=False, na_rep='NA')
+        pfam.to_csv(os.path.join(geno_dir, f"{study}_allchr.pfam"), sep='\t', index=False, header=False)
 
 
-
-
-
-
-# For plink compatibility, fill NA with -9
-
-GARNET_dataset_covar = GARNET_dataset_covar.fillna(-9)
-WHIMS_dataset_covar = WHIMS_dataset_covar.fillna(-9)
-
-
-
-
-
-
-# Write into the convert-mac-module.sh directory. This replaces GARNET_allchr.pfam
-# with the copy that carries sex and case. The import scripts read these three names.
-
-GARNET_out_dir = "/usr/path/to/files/GARNET"
-
-# Output the files
-
-GARNET_dataset_pheno.to_csv(os.path.join(GARNET_out_dir, "GARNET_pheno.tsv"), sep='\t', index=False)
-GARNET_dataset_covar.to_csv(os.path.join(GARNET_out_dir, "GARNET_covar.tsv"), sep='\t', index=False)
-GARNET_dataset_pfam.to_csv(os.path.join(GARNET_out_dir, "GARNET_allchr.pfam"), sep='\t', index=False, header=False)
-
-
-
-# Same three names for WHIMS. The directory name is the file prefix.
-
-WHIMS_out_dir = "/usr/path/to/files/WHIMS"
-
-# Output the files
-
-WHIMS_dataset_pheno.to_csv(os.path.join(WHIMS_out_dir, "WHIMS_pheno.tsv"), sep='\t', index=False)
-WHIMS_dataset_covar.to_csv(os.path.join(WHIMS_out_dir, "WHIMS_covar.tsv"), sep='\t', index=False)
-WHIMS_dataset_pfam.to_csv(os.path.join(WHIMS_out_dir, "WHIMS_allchr.pfam"), sep='\t', index=False, header=False)
+if __name__ == "__main__":
+    main()

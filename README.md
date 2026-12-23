@@ -6,9 +6,11 @@
 
 ## Introduction
 
-Canary is a bioinformatics tool published in BMC Bioinformatics (<https://link.springer.com/article/10.1186/s12859-022-04822-8>) that converts MaCH and minimac dosage files (`.dose` and `.info`) into PLINK files. The container also includes software commonly used for GWAS.
+Canary is a bioinformatics tool published in BMC Bioinformatics (<https://link.springer.com/article/10.1186/s12859-022-04822-8>) that converts legacy MaCH and minimac dosage files (`.dose` and `.info`) into dosage-preserving PLINK 2 files (`.pgen`, `.pvar`, `.psam`), with optional PLINK 1 hard-call export. The container also includes software commonly used for GWAS.
 
-This repository is the guide for that conversion, using MaCH files such as those provided by dbGaP for the Women's Health Initiative (WHI). Phenotype files are prepared separately. A Python tutorial is included. The conversion scripts do not build the phenotype file.
+> **When to use Canary:** Canary is built for researchers working with legacy MaCH/minimac `.mldose` + `.mlinfo` cohorts (such as dbGaP Women's Health Initiative [WHI] datasets), which PLINK 2 cannot read directly. If your imputed data is already in modern **VCF/BCF** or **BGEN** format (e.g., TOPMed, Michigan Imputation Server, UK Biobank), you can import and analyze it directly with PLINK 2 without Canary.
+
+Phenotype files are prepared separately. A WHI Python walkthrough is included (`Tutorial-for-Phenotype-File.py`). The conversion scripts do not build the phenotype file.
 
 ### Software Installed in Canary
 
@@ -38,19 +40,19 @@ Total time from installation of Singularity/Apptainer, building the container an
 
 ## Phenotype File Preparation
 
-`convert-mac-module.sh` does not read the phenotype file. `correct-plinkfiles.sh` and `combine-datasets-module.sh` do, so prepare the phenotype and covariate files before those two scripts. An overview of the phenotype file generation process can be seen in the image below:
+`convert-mac-module.sh` does not read the phenotype file. `correct-plinkfiles.sh` and `combine-datasets-module.sh` read the phenotype file (`.pfam` / `*_pheno.tsv`), while covariate files (`*_covar.tsv`) should be passed directly to downstream PLINK 2 analysis commands (e.g. `plink2 --glm --covar`). Prepare the phenotype and covariate files before running the import/combine scripts. An overview of the phenotype file generation process can be seen in the image below:
 
 <p align="center">
     <img height="600"  src="https://github.com/anb94/Canary/blob/a7add4d454b231a42804b168490c99c737df4c4e/canary-images/phenotype-file.png">
 </p>
 
-Automated preparation of the phenotype file is not part of Canary. `Tutorial-for-Phenotype-File.py` is a WHI walkthrough. Copy it and edit the copy.
+Automated preparation of the phenotype file is not part of Canary. `Tutorial-for-Phenotype-File.py` is a WHI walkthrough. Copy it and edit the copy. It demonstrates key epidemiological safeguards: using baseline (enrollment) BMI/WHR rather than post-diagnosis averages, keeping post-outcome survival variables (`PAN_CAN_MONTHS_SURVIVED`, `DECEASED`) out of case-control GWAS covariates, dummy-encoding nominal `race`, writing `NA` for missing covariates, and requiring adjudicated follow-up before coding a subject as a control.
 
-The import scripts look for a phenotype file and a covariate file beside the genotype files. For a prefix or folder named `GARNET`, those names are `GARNET_pheno.tsv` and `GARNET_covar.tsv`. The tutorial writes those names.
+The import scripts look for a phenotype file beside the genotype files. For a prefix or folder named `GARNET`, those names are `GARNET_pheno.tsv` (and `GARNET_covar.tsv` for downstream GWAS). The tutorial writes those names and updates `GARNET_allchr.pfam` with integer sex and case status.
 
 ## Genotype File Preparation
 
-The main function of Canary is to convert mldose and mlinfo MaCH files into PLINK compatible files. This can be achieved using the scripts provided whilst using the Canary environment.
+The main function of Canary is to convert mldose and mlinfo MaCH files into dosage-preserving PLINK 2 files (`.pgen`, `.pvar`, `.psam`). This can be achieved using the scripts provided whilst using the Canary environment.
 
 An overview of the modules available can be seen in the image below:
 
@@ -60,12 +62,12 @@ An overview of the modules available can be seen in the image below:
 
 Run the scripts in this order:
 
-1. `convert-mac-module.sh`, once per dataset. This concatenates consent groups and writes `.pdat` and `.pfam` files. It does not run PLINK.
+1. `convert-mac-module.sh`, once per dataset. This validates `.info` consistency across consent groups, concatenates `.dose` files, flags low-quality SNPs across all consent groups, checks file dimensions, and writes `.pdat`, `.pfam`, and `.map` files. It does not run PLINK.
 2. Then one of the following:
-   - `combine-datasets-module.sh` when you have two or more datasets from the same study. This imports each dataset, merges them with PLINK 1, and corrects chromosome and position.
-   - `correct-plinkfiles.sh` when you have one dataset. This imports that dataset and corrects chromosome and position.
+   - `combine-datasets-module.sh` when you have two or more datasets from the same study. This imports each dataset with real chromosome/position coordinates and merges them in PLINK 2 `.pgen` format (`plink2 --pmerge-list`), preserving full `0..2` dosages.
+   - `correct-plinkfiles.sh` when you have one dataset. This imports that dataset into PLINK 2 `.pgen` format with real chromosome and position coordinates.
 
-`combine-datasets-module.sh` cannot be used for a single dataset. `correct-plinkfiles.sh` is not needed after the combine script, because the combine script already corrects the merged files.
+`combine-datasets-module.sh` cannot be used for a single dataset. `correct-plinkfiles.sh` is not needed after the combine script, because the combine script already imports and merges the datasets. Both scripts accept an optional `-b` flag if you also need legacy PLINK 1 hard-called `.bed`/`.bim`/`.fam` files.
 
 Each script stops at the first failed command. Run any script with `-h` to print its help.
 
@@ -143,12 +145,15 @@ Input dose files are named like `SHAREchr1aa.dose.c1`. A letter must come immedi
 
 #### Module 1: Convert MaCH
 
-`convert-mac-module.sh` concatenates consent groups for one dataset and writes PLINK dosage files. It does not run PLINK.
+`convert-mac-module.sh` validates `.info` marker/allele consistency across consent groups, concatenates `.dose` files, flags low-quality SNPs across all consent groups, checks `.dose`/`.info` dimensions, and writes PLINK dosage files (`.pdat`, `.pfam`, and `.map`). It does not run PLINK.
 
 ```bash
 -c    Consent-group directory. Pass once per directory.
 -n    Prefix for the output files.
 -o    Output directory. A trailing slash is removed.
+-r    Imputation Rsq cutoff for PREFIX_all_chr_lq_all_snps.txt (default: 0.8;
+      e.g. -r 0.3 is common for dosage-based PLINK 2 GWAS).
+-x    Include chromosome X in addition to autosomes 1-22.
 -h    Print help.
 ```
 
@@ -158,17 +163,20 @@ Example:
 ~/Canary/convert-mac-module.sh -c ~/dbgap/WHI/SHARE/consentgroup1 -c ~/dbgap/WHI/SHARE/consentgroup2 -n SHARE -o ~/dbgap/WHI/SHARE
 ```
 
-This writes `SHARE_chr1.dose` through `SHARE_chr22.dose`, then `SHARE_allchr.pdat` and `SHARE_allchr.pfam`, in `~/dbgap/WHI/SHARE`. A second run deletes those 22 dose files and resets `SHARE_qc-checklength.log` before concatenating again, so consent groups are not stacked twice.
+This writes `SHARE_chr1.dose` through `SHARE_chr22.dose` (plus `SHARE_chrX.dose` with `-x`), then `SHARE_allchr.pdat`, `SHARE_allchr.pfam`, and `SHARE_allchr.map`, in `~/dbgap/WHI/SHARE`. A second run deletes the previous chromosome dose files and resets `SHARE_qc-checklength.log` before concatenating again, so consent groups are not stacked twice.
 
 #### Module 2: Combine datasets
 
-`combine-datasets-module.sh` merges two or more datasets that are already harmonized, such as WHI sub-studies. It does not harmonize studies that were imputed separately. The folder name is the file prefix: a directory named `GARNET` must contain `GARNET_allchr.pdat`, `GARNET_allchr.pfam`, `GARNET_pheno.tsv`, and `GARNET_covar.tsv`.
+`combine-datasets-module.sh` merges two or more datasets that are already harmonized, such as WHI sub-studies, into a dosage-preserving PLINK 2 fileset using `plink2 --pmerge-list`. It does not harmonize studies that were imputed separately. The folder name is the file prefix: a directory named `GARNET` must contain `GARNET_allchr.pdat`, `GARNET_allchr.pfam`, `GARNET_all_chr_lq_all_snps.txt`, and `GARNET_pheno.tsv` (plus `GARNET_allchr.map` from Module 1).
 
 ```bash
 -d    Converted dataset directory. Pass once per dataset.
--o    Output directory for the merged PLINK 1 files.
+-o    Output directory for the merged files.
 -n    Prefix for the merged output.
--h    Print help.
+-P    Exclude strand-ambiguous palindromic (A/T and C/G) SNPs before merging.
+-b    Also export legacy PLINK 1 hard-called files (PREFIX_merged_plink1.{bed,bim,fam}).
+-t    PLINK 2 --hard-call-threshold used with -b (default: 0.1).
+-h    Print this help.
 ```
 
 Example:
@@ -177,21 +185,23 @@ Example:
 ~/Canary/combine-datasets-module.sh -d ~/dbgap/WHI/GARNET -d ~/dbgap/WHI/WHIMS -n WHI -o ~/processed_data/dbgap/WHI
 ```
 
-The corrected merged PLINK 1 files are `WHI_temp2_updated.bed`, `.bim`, and `.fam` in `-o`. Import also writes a PLINK 2 `.pgen` for each dataset, intersecting shared SNPs across the `-d` directories and excluding any SNP that failed the low-quality (`Rsq < 0.8`) filter in any of the input datasets. Chromosome and position are corrected on the merged PLINK 1 files. The merge uses PLINK 1, which stores hard calls rather than the original dosage values.
+The merged dosage-preserving PLINK 2 files are `WHI_merged_plink2.pgen`, `.pvar`, and `.psam` in `-o`. Before merging, the script rejects duplicate sample IDs across `-d` directories, intersects shared SNP IDs (allowing PLINK 2 to automatically align swapped `A1`/`A2` alleles and flip dosages), and excludes any SNP that failed the low-quality `Rsq` filter in any of the input datasets. Prefer the `.pgen` dosage files for GWAS; pass `-b` only if a legacy downstream tool requires PLINK 1 `.bed`/`.bim`/`.fam` hard calls.
 
 #### Module 3: One dataset
 
-`correct-plinkfiles.sh` is the single-dataset equivalent of module 2. `-d` is the output directory from module 1, and `-n` is the same prefix. For `-n SHARE`, that directory must contain:
+`correct-plinkfiles.sh` is the single-dataset equivalent of Module 2. `-d` is the output directory from Module 1, and `-n` is the same prefix. For `-n SHARE`, that directory must contain:
 
 - `SHARE_allchr.pdat`
 - `SHARE_allchr.pfam`
 - `SHARE_all_chr_lq_all_snps.txt`
 - `SHARE_pheno.tsv`
-- `SHARE_covar.tsv`
+- `SHARE_allchr.map` (written by Module 1; otherwise parsed from colon-delimited SNP IDs)
 
 ```bash
 -d    Directory containing the converted dataset.
 -n    Prefix passed to convert-mac-module.sh.
+-b    Also export legacy PLINK 1 hard-called files (PREFIX_plink1.{bed,bim,fam}).
+-t    PLINK 2 --hard-call-threshold used with -b (default: 0.1).
 -h    Print help.
 ```
 
@@ -201,22 +211,41 @@ Example:
 ~/Canary/correct-plinkfiles.sh -d ~/dbgap/WHI/SHARE -n SHARE
 ```
 
-The corrected PLINK 1 files are `SHARE_plink1_temp1_updated.bed`, `.bim`, and `.fam`.
+The output PLINK 2 dosage files are `SHARE_plink2.pgen`, `.pvar`, and `.psam` (with native chromosome and position coordinates).
 
-`single-dataset-correct-plinkfiles.sh` does the same import and correction without merging. It names the genotype, phenotype, and covariate files from the folder name rather than from `-n`. `-n` and `-o` apply only to the low-quality SNP list it copies. Use `correct-plinkfiles.sh` unless you already named the dataset directory to match those files.
+`single-dataset-correct-plinkfiles.sh` does the same PLINK 2 import without merging, naming files from each `-d` folder name rather than from `-n` (`-n` and `-o` apply only to the combined low-quality SNP summary list). Use `correct-plinkfiles.sh` unless you already named dataset directories to match those files.
 
-#### Final step
+#### Recommended Post-Conversion GWAS QC
 
-Update sex in the genotype files with PLINK `--update-sex` and the phenotype file from the tutorial. See the PLINK documentation for that command.
+Canary converts and merges dosage files, but **does not run downstream GWAS sample/variant QC**. Before running association tests, perform standard QC on the `.pgen` fileset inside the container, for example:
+
+```bash
+# 1. Verify or update sex (dose2plink defaults all samples to male=1 unless .pfam was updated)
+plink2 --pfile WHI_merged_plink2 --update-sex sex_file.tsv --make-pgen --out WHI_sex
+
+# 2. Variant & sample QC (MAF/MAC, HWE in controls, missingness)
+plink2 --pfile WHI_sex --maf 0.01 --hwe 1e-6 --geno 0.02 --mind 0.02 --make-pgen --out WHI_qc
+
+# 3. Remove duplicate / closely related individuals (2nd-degree cutoff)
+plink2 --pfile WHI_qc --king-cutoff 0.0884 --make-pgen --out WHI_unrelated
+
+# 4. Recompute PCs on LD-pruned variants in the merged cohort (recommended: 10-20 PCs)
+plink2 --pfile WHI_unrelated --indep-pairwise 200 50 0.2 --out WHI_prune
+plink2 --pfile WHI_unrelated --extract WHI_prune.prune.in --pca 10 approx --out WHI_pca
+
+# 5. Run dosage-based GWAS (passing covariates and study/batch indicator via --covar)
+plink2 --pfile WHI_unrelated --glm hide-covar --covar merged_covar_with_pcs.tsv --out WHI_gwas
+```
 
 ### Smoke test (dummy MaCH files)
 
-`testdata/` has a generator and runner that build a tiny synthetic MaCH/minimac
-dataset under bland demo prefixes (TOYSET, DEMDAT, SIMSET; all 22 chromosomes,
-two TOYSET input groups, plus a DEMDAT/SIMSET merge as COMBSET). It runs
-`convert-mac-module.sh`, `correct-plinkfiles.sh`, and
-`combine-datasets-module.sh` on the host. It does not build the Singularity
-image. See `testdata/README.md`.
+`testdata/` has a synthetic MaCH/minimac generator, an end-to-end smoke test runner, and Python unit tests for `Tutorial-for-Phenotype-File.py`. Run it inside the container:
+
+```bash
+apptainer exec ~/Canary/Canary.sif bash testdata/run_smoke_test.sh
+```
+
+See `testdata/README.md` for details.
 
 ### Canary Logo Credit
 
