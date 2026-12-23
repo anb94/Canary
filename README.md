@@ -28,15 +28,15 @@ Users are recommended to familiarise themselves with terms of use of the above s
 
 ## System Requirements
 
-In order to use Canary you must have Singularity or Apptainer (a drop-in replacement for `singularity` commands) installed on your system. To install, please follow the Singularity guide at <https://docs.sylabs.io/guides/latest/user-guide/quick_start.html#quick-installation-steps> or the Apptainer guide at <https://apptainer.org/docs/admin/main/installation.html>.
+In order to use Canary you must have **Apptainer** (the Linux Foundation open-source successor to Singularity) or Singularity installed on your system. To install Apptainer, follow the installation guide at <https://apptainer.org/docs/admin/main/installation.html>. If your HPC still uses Singularity, substitute `singularity` for `apptainer` in all commands below.
 
-Any operating system that has Singularity/Apptainer installed can run Canary. This is because Canary utilises container technology and therefore does not need any other software installed on the system as it is installed in the container. The Canary container uses Ubuntu 24.04 LTS.
+Any operating system that has Apptainer (or Singularity) installed can run Canary. This is because Canary utilises container technology and therefore does not need any other software installed on the system as it is installed in the container. The Canary container uses Ubuntu 24.04 LTS.
 
-A Linux machine is the most straightforward place to install Singularity/Apptainer and build the container.
+A Linux machine is the most straightforward place to install Apptainer and build the container.
 
-Building the container typically takes 5–10 minutes (most R/CRAN dependencies are installed from Ubuntu 24.04 binary packages) and occupies approximately 1GB of space.
+Building the container typically takes 5–15 minutes (most R/CRAN dependencies are installed from Ubuntu 24.04 binary packages) and occupies approximately 1GB of space.
 
-Total time from installation of Singularity/Apptainer, building the container and moving it to an HPC environment is approximately 1 hour, depending on upload and download speeds.
+Total time from installation of Apptainer, building the container and moving it to an HPC environment is approximately 30–60 minutes, depending on upload and download speeds.
 
 ## Phenotype File Preparation
 
@@ -73,15 +73,15 @@ Each script stops at the first failed command. Run any script with `-h` to print
 
 ## User Guide
 
-Canary is a Singularity/Apptainer container with the conversion scripts and GWAS tools inside it. To install and use it:
+Canary is an Apptainer (Singularity-compatible) container with the conversion scripts and GWAS tools inside it. To install and use it:
 
-### Step 1: Install Singularity or Apptainer
+### Step 1: Install Apptainer
 
-In order to use Canary, you must first build it using Singularity or Apptainer. Install Singularity (<https://docs.sylabs.io/guides/latest/user-guide/quick_start.html#quick-installation-steps>) or Apptainer (<https://apptainer.org/docs/admin/main/installation.html>) on your local machine before attempting to build the container. If you use Apptainer, substitute `apptainer` for `singularity` in the commands below.
+Install Apptainer (<https://apptainer.org/docs/admin/main/installation.html>) on your local machine before attempting to build the container. (If you already have Singularity installed, you can substitute `singularity` for `apptainer` in the commands below.)
 
-Once installed, you can follow the Singularity user guide at <https://docs.sylabs.io/guides/latest/user-guide/index.html> for detailed instructions on how to use the container.
+Once installed, consult the Apptainer user guide at <https://apptainer.org/docs/user/main/> for detailed instructions.
 
-NOTE: System Administrators can consult the Admin guide for Singularity at <https://sylabs.io/guides/latest/admin-guide/>.
+NOTE: System Administrators can consult the Apptainer Admin guide at <https://apptainer.org/docs/admin/main/>.
 
 ### Step 2: Download Canary github repo
 
@@ -95,21 +95,29 @@ git clone https://github.com/anb94/Canary.git
 
 ### Step 3: Build the Canary container
 
-Build the container with Singularity (or `apptainer build`). This step needs permission to use `sudo`, which is often unavailable on an HPC, so build it on a local machine.
-
-For example:
+Build the container with Apptainer. On Linux machines with unprivileged user namespaces enabled, `apptainer build` can often run without `sudo` (or with `--fakeroot`); otherwise build on a local machine with `sudo` (often unavailable on an HPC):
 
 ```bash
-sudo singularity build ~/Canary/Canary.sif ~/Canary/canary-container.def
+sudo apptainer build ~/Canary/Canary.sif ~/Canary/canary-container.def
 ```
 
 The first path is where the container image is saved. The second path is `canary-container.def` from this repository. PLINK 1.9 and PLINK 2 are downloaded as the current build at the time you run this command.
 
-For help with this step or more detailed instructions on how to use singularity please consult the singularity user guide at <https://docs.sylabs.io/guides/latest/user-guide/index.html>.
+> **Building behind a proxy or in mainland China:** The container build pulls `ubuntu:24.04` from Docker Hub and PLINK 1.9 / PLINK 2 binaries from `s3.amazonaws.com`, which may be blocked or unreliable without a proxy in mainland China. If you use an HTTP/HTTPS proxy, pass it through `sudo -E`:
+>
+> ```bash
+> export http_proxy="http://your-proxy:port"
+> export https_proxy="http://your-proxy:port"
+> sudo -E apptainer build ~/Canary/Canary.sif ~/Canary/canary-container.def
+> ```
+>
+> Alternatively, check the repository's [Releases](https://github.com/anb94/Canary/releases) page for a pre-built `Canary.sif` image, or build on a machine with open internet access and transfer `Canary.sif` via `scp`.
+
+For help with this step or more detailed instructions, consult the Apptainer user guide at <https://apptainer.org/docs/user/main/>.
 
 ### Optional Step: Copying the container to HPC
 
-If you wish to use this container on an HPC, you should first copy the Canary folder and the Canary.sif to the HPC. One way to do this is to use the command scp, such as in the below example:
+If you wish to use this container on an HPC, copy the Canary folder and `Canary.sif` to the HPC using `scp`, for example:
 
 ```bash
 scp -r ~/Canary HPC-username@10.10.0.2:/usr/Canary
@@ -119,20 +127,20 @@ How long this takes depends on the size of the image and the connection.
 
 For help with this step you can read this article <https://linuxize.com/post/how-to-use-scp-command-to-securely-transfer-files/>.
 
-It is important to note that if you plan to use Canary on an HPC, singularity must be installed on the HPC. If your HPC system does not have singularity installed, contact a system administrator and provide them with the guide at <https://sylabs.io/guides/latest/admin-guide/>.
+Apptainer (or Singularity) must be installed on the HPC to run the image. If your HPC does not have it installed, contact your system administrator and share the Apptainer admin guide (<https://apptainer.org/docs/admin/main/>).
 
 ### Step 4: Using the Canary container
 
-Once you have built the container, you can run the container with:
+Once you have built (or downloaded) the container, start a shell inside it with:
 
 ```bash
-singularity shell ~/Canary/Canary.sif
+apptainer shell ~/Canary/Canary.sif
 ```
 
-Singularity mounts your home directory, and R then looks there before the packages installed in the container. A host R library, such as `~/R/x86_64-pc-linux-gnu-library/`, can stop `GWASTools`, `tidyverse`, or `qqman` from loading. For R, start the container without that mount:
+Apptainer mounts your home directory by default, and R then looks there before the packages installed in the container. A host R library, such as `~/R/x86_64-pc-linux-gnu-library/`, can stop `GWASTools`, `tidyverse`, or `qqman` from loading. For R, start the container without that mount:
 
 ```bash
-singularity shell --no-home ~/Canary/Canary.sif
+apptainer shell --no-home ~/Canary/Canary.sif
 ```
 
 The conversion scripts do not use R, so they can run from a normal shell.
