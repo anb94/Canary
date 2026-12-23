@@ -1,0 +1,106 @@
+name: Build and Release Canary Container
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create or update (optional; leave blank to build and test only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install Apptainer
+        run: |
+          curl -fsSL -o /tmp/apptainer.deb \
+            https://github.com/apptainer/apptainer/releases/download/v1.6.1/apptainer_1.6.1_amd64.deb
+          sudo apt-get update
+          sudo apt-get install -y /tmp/apptainer.deb
+          rm -f /tmp/apptainer.deb
+          apptainer --version
+
+      - name: Build Canary.sif
+        run: |
+          sudo apptainer build Canary.sif canary-container.def
+          ls -lh Canary.sif
+
+      - name: Verify tools and run smoke + unit tests inside Canary.sif
+        run: |
+          apptainer exec --no-home Canary.sif R --vanilla -q -e \
+            'for (p in c("GWASTools", "tidyverse", "qqman")) stopifnot(requireNamespace(p, quietly=TRUE))'
+          apptainer exec Canary.sif bash testdata/run_smoke_test.sh
+          apptainer exec Canary.sif python3 -W error testdata/test_phenotype_helpers.py
+
+      - name: Generate SHA-256 checksum
+        run: |
+          sha256sum Canary.sif > Canary.sif.sha256
+          cat Canary.sif.sha256
+
+      - name: Determine release tag
+        id: rel
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release with Canary.sif
+        if: steps.rel.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          SHA=$(awk '{print $1}' Canary.sif.sha256)
+          cat << EOF > release_notes.md
+          # Canary ${TAG}
+
+          Automated build from \`canary-container.def\` (Ubuntu 24.04 LTS) verified with \`testdata/run_smoke_test.sh\` and \`testdata/test_phenotype_helpers.py\`.
+
+          ## Highlights (v2.0)
+
+          - **Dosage-preserving PLINK 2 pipeline:** \`correct-plinkfiles.sh\`, \`single-dataset-correct-plinkfiles.sh\`, and \`combine-datasets-module.sh\` output PLINK 2 \`.pgen\`/\`.pvar\`/\`.psam\` with native \`CHR\`/\`POS\` coordinates, preserving continuous 0–2 imputed dosages and merging cohorts via \`plink2 --pmerge-list\` (with automatic swapped-allele alignment). Legacy PLINK 1 hard-call export remains opt-in via \`-b\`.
+          - **Stronger input & QC validation:** cross-consent \`.info\` marker/allele verification, worst-case \`Rsq\` filtering (\`-r\`, default \`0.8\`), hard-fail \`.dose\`/\`.info\` dimension checks, duplicate sample ID rejection on merge, optional chrX (\`-x\`), and optional palindromic SNP exclusion (\`-P\`).
+          - **Epidemiologically cleaned phenotype tutorial (\`Tutorial-for-Phenotype-File.py\`):** removes post-outcome colliders from GWAS covariates, uses baseline BMI/WHR, dummy-encodes nominal \`race\`, writes \`NA\` for missing covariates, aggregates multi-row forms before joining, and writes integer \`sex\`/\`case\`.
+          - **Modernized Ubuntu 24.04 LTS + Apptainer container:** precompiled R/CRAN/Bioconductor packages (\`tidyverse\`, \`qqman\`, \`GWASTools\`), isolated Python venv (\`numpy\`, \`pandas\`, \`biopython\`, \`bgen-reader\`, \`pybgen\`), \`bcftools\`, PLINK 1.9, PLINK 2, \`dose2plink\`, GCTA, and SRA Toolkit.
+
+          ## Pre-built Container (\`Canary.sif\`)
+
+          \`\`\`bash
+          sha256sum -c Canary.sif.sha256
+          apptainer shell Canary.sif
+          # For R (to avoid host ~/R library conflicts):
+          apptainer shell --no-home Canary.sif
+          \`\`\`
+
+          **SHA-256:** \`${SHA}\`
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --notes-file release_notes.md
+            gh release upload "${TAG}" Canary.sif Canary.sif.sha256 --clobber
+          else
+            gh release create "${TAG}" Canary.sif Canary.sif.sha256 \
+              --title "Canary ${TAG}" \
+              --notes-file release_notes.md
+          fi
